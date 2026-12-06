@@ -1,4 +1,3 @@
--- Hub
 local Players    = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS        = game:GetService("UserInputService")
@@ -6,83 +5,90 @@ local cam        = workspace.CurrentCamera
 local lp         = Players.LocalPlayer
 
 local AIM_KEY    = Enum.KeyCode.Q
-local AIM_SMOOTH = 0.2
-local AIM_FOV    = 150
-local ESP_DIST   = 600
+local AIM_SMOOTH = 0.25
+local AIM_FOV    = 200
+local ESP_DIST   = 800
 
 local tags = {}
 
-local function remove(p)
+local function removeTag(p)
     if tags[p] then
-        for _, d in pairs(tags[p]) do pcall(function() d:Remove() end) end
+        for _, d in pairs(tags[p]) do
+            pcall(function() d.Visible = false d:Remove() end)
+        end
         tags[p] = nil
     end
 end
 
-local function draw(t, props)
-    local d = Drawing.new(t)
-    for k,v in pairs(props) do d[k]=v end
+local function mkDraw(t, props)
+    local ok, d = pcall(Drawing.new, t)
+    if not ok then return nil end
+    for k,v in pairs(props) do pcall(function() d[k]=v end) end
     return d
 end
 
 local function updateESP()
     for _, p in ipairs(Players:GetPlayers()) do
         if p == lp then continue end
+
         local char = p.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         local head = char and char:FindFirstChild("Head")
         local hum  = char and char:FindFirstChildOfClass("Humanoid")
 
         if not (root and head and hum) or hum.Health <= 0 then
-            remove(p); continue
+            removeTag(p); continue
         end
 
         local dist = (cam.CFrame.Position - root.Position).Magnitude
-        if dist > ESP_DIST then remove(p); continue end
+        if dist > ESP_DIST then removeTag(p); continue end
 
-        local topV, topZ, on1 = cam:WorldToViewportPoint(head.Position + Vector3.new(0,0.7,0))
-        local botV, _,   on2  = cam:WorldToViewportPoint(root.Position - Vector3.new(0,2.5,0))
+        local topV, topZ, on1 = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.7, 0))
+        local botV, _,   on2  = cam:WorldToViewportPoint(root.Position - Vector3.new(0, 2.5, 0))
 
-        if not (on1 and on2 and topZ > 0) then remove(p); continue end
+        if not (on1 and on2 and topZ > 0) then removeTag(p); continue end
 
         local ts = Vector2.new(topV.X, topV.Y)
         local bs = Vector2.new(botV.X, botV.Y)
         local h  = math.abs(ts.Y - bs.Y)
-        local w  = h * 0.45
-        local x  = ts.X - w/2
+        if h < 5 then removeTag(p); continue end
+        local w  = h * 0.5
+        local x  = ts.X - w / 2
 
         if not tags[p] then
             tags[p] = {
-                box  = draw("Square", {Filled=false, Thickness=1.5, Color=Color3.fromRGB(255,50,50)}),
-                name = draw("Text",   {Size=13, Center=true, Outline=true, Color=Color3.fromRGB(255,255,255)}),
-                dist = draw("Text",   {Size=11, Center=true, Outline=true, Color=Color3.fromRGB(200,200,200)}),
-                hp   = draw("Square", {Filled=true, Color=Color3.fromRGB(0,220,60)}),
-                hpbg = draw("Square", {Filled=true, Color=Color3.fromRGB(30,30,30)}),
+                box  = mkDraw("Square", {Filled=false, Thickness=1.5, Color=Color3.fromRGB(255,50,50),  Visible=false}),
+                name = mkDraw("Text",   {Size=14, Center=true, Outline=true, Color=Color3.fromRGB(255,255,255), Visible=false}),
+                dist = mkDraw("Text",   {Size=12, Center=true, Outline=true, Color=Color3.fromRGB(180,180,180), Visible=false}),
+                hpbg = mkDraw("Square", {Filled=true, Color=Color3.fromRGB(20,20,20),  Visible=false}),
+                hp   = mkDraw("Square", {Filled=true, Color=Color3.fromRGB(0,220,60),  Visible=false}),
             }
         end
 
-        local t    = tags[p]
-        local hpPct = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
-        local barH  = h * hpPct
+        local t = tags[p]
+        if not t.box then removeTag(p); continue end
 
-        t.box.Size      = Vector2.new(w, h)
-        t.box.Position  = Vector2.new(x, ts.Y)
-        t.box.Visible   = true
+        local hpPct = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+        local barH  = math.max(1, h * hpPct)
+
+        t.box.Size     = Vector2.new(w, h)
+        t.box.Position = Vector2.new(x, ts.Y)
+        t.box.Visible  = true
 
         t.name.Text     = p.DisplayName
-        t.name.Position = Vector2.new(ts.X, ts.Y - 16)
+        t.name.Position = Vector2.new(ts.X, ts.Y - 17)
         t.name.Visible  = true
 
-        t.dist.Text     = string.format("%.0fm", dist)
+        t.dist.Text     = string.format("[%.0f]", dist)
         t.dist.Position = Vector2.new(ts.X, bs.Y + 2)
         t.dist.Visible  = true
 
-        t.hpbg.Size     = Vector2.new(3, h)
-        t.hpbg.Position = Vector2.new(x - 5, ts.Y)
+        t.hpbg.Size     = Vector2.new(4, h)
+        t.hpbg.Position = Vector2.new(x - 6, ts.Y)
         t.hpbg.Visible  = true
 
-        t.hp.Size     = Vector2.new(3, barH)
-        t.hp.Position = Vector2.new(x - 5, ts.Y + (h - barH))
+        t.hp.Size     = Vector2.new(4, barH)
+        t.hp.Position = Vector2.new(x - 6, ts.Y + (h - barH))
         t.hp.Color    = Color3.fromRGB(math.floor((1-hpPct)*255), math.floor(hpPct*220), 50)
         t.hp.Visible  = true
     end
@@ -90,8 +96,8 @@ end
 
 local function getTarget()
     local best, bestDist = nil, math.huge
-    local fovPx = (cam.ViewportSize.X / (2 * math.tan(math.rad(cam.FieldOfView/2))))
-                * math.tan(math.rad(AIM_FOV/2))
+    local fovPx = (cam.ViewportSize.X / (2 * math.tan(math.rad(cam.FieldOfView / 2))))
+                * math.tan(math.rad(AIM_FOV / 2))
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p == lp then continue end
@@ -103,19 +109,23 @@ local function getTarget()
         local vp, depth, on = cam:WorldToViewportPoint(head.Position)
         if not on or depth <= 0 then continue end
 
-        local d = (Vector2.new(vp.X, vp.Y) - cam.ViewportSize/2).Magnitude
-        if d < fovPx and d < bestDist then
-            best = head; bestDist = d
+        local scrDist = (Vector2.new(vp.X, vp.Y) - cam.ViewportSize / 2).Magnitude
+        if scrDist < fovPx and scrDist < bestDist then
+            best = head; bestDist = scrDist
         end
     end
     return best
 end
 
 local holding = false
-UIS.InputBegan:Connect(function(i, g) if not g and i.KeyCode == AIM_KEY then holding = true  end end)
-UIS.InputEnded:Connect(function(i)    if i.KeyCode == AIM_KEY            then holding = false end end)
+UIS.InputBegan:Connect(function(i, g)
+    if not g and i.KeyCode == AIM_KEY then holding = true end
+end)
+UIS.InputEnded:Connect(function(i)
+    if i.KeyCode == AIM_KEY then holding = false end
+end)
 
-Players.PlayerRemoving:Connect(remove)
+Players.PlayerRemoving:Connect(removeTag)
 
 RunService.RenderStepped:Connect(function()
     updateESP()
@@ -128,4 +138,4 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
-print("[rivals] ready | ESP on | Q = aimbot")
+print("[rivals] loaded | ESP on | Q = aimbot")
