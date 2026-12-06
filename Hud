@@ -1,382 +1,98 @@
--- Rivals Hub GUI
-local Players    = game:GetService("Players")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UIS        = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local cam        = workspace.CurrentCamera
-local lp         = Players.LocalPlayer
+local UIS = game:GetService("UserInputService")
+local cam = workspace.CurrentCamera
+local lp = Players.LocalPlayer
 
-local CFG = {
-    esp     = true,
-    aimbot  = false,
-    fov     = 200,
-    smooth  = 0.25,
-    dist    = 800,
-    key     = Enum.KeyCode.Q,
-}
-
--- ── GUI ──────────────────────────────────────────────────────────────────────
-
-local sg = Instance.new("ScreenGui")
-sg.Name = "RivalsHub"
-sg.ResetOnSpawn = false
-sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-sg.Parent = gethui and gethui() or game.CoreGui
-
-local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 280, 0, 340)
-main.Position = UDim2.new(0, 80, 0, 80)
-main.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-main.BorderSizePixel = 0
-main.Active = true
-main.Draggable = true
-main.Parent = sg
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 8)
-
--- 타이틀바
-local title = Instance.new("Frame")
-title.Size = UDim2.new(1, 0, 0, 36)
-title.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-title.BorderSizePixel = 0
-title.Parent = main
-Instance.new("UICorner", title).CornerRadius = UDim.new(0, 8)
-
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -40, 1, 0)
-titleLabel.Position = UDim2.new(0, 12, 0, 0)
-titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "Rivals Hub"
-titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-titleLabel.TextSize = 15
-titleLabel.Font = Enum.Font.GothamBold
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.Parent = title
-
--- 닫기 버튼
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 28, 0, 28)
-closeBtn.Position = UDim2.new(1, -34, 0, 4)
-closeBtn.BackgroundColor3 = Color3.fromRGB(220, 50, 50)
-closeBtn.Text = "×"
-closeBtn.TextColor3 = Color3.fromRGB(255,255,255)
-closeBtn.TextSize = 16
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.BorderSizePixel = 0
-closeBtn.Parent = title
-Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
-closeBtn.MouseButton1Click:Connect(function() sg:Destroy() end)
-
--- 탭 버튼
-local tabBar = Instance.new("Frame")
-tabBar.Size = UDim2.new(1, -16, 0, 32)
-tabBar.Position = UDim2.new(0, 8, 0, 44)
-tabBar.BackgroundTransparency = 1
-tabBar.Parent = main
-
-local tabLayout = Instance.new("UIListLayout")
-tabLayout.FillDirection = Enum.FillDirection.Horizontal
-tabLayout.Padding = UDim.new(0, 6)
-tabLayout.Parent = tabBar
-
-local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -16, 1, -90)
-content.Position = UDim2.new(0, 8, 0, 84)
-content.BackgroundTransparency = 1
-content.Parent = main
-
-local tabs = {}
-local tabContents = {}
-local activeTab = nil
-
-local function mkTab(name)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 76, 1, 0)
-    btn.BackgroundColor3 = Color3.fromRGB(35, 35, 48)
-    btn.Text = name
-    btn.TextColor3 = Color3.fromRGB(180, 180, 180)
-    btn.TextSize = 13
-    btn.Font = Enum.Font.GothamSemibold
-    btn.BorderSizePixel = 0
-    btn.Parent = tabBar
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
-    local frame = Instance.new("ScrollingFrame")
-    frame.Size = UDim2.new(1, 0, 1, 0)
-    frame.BackgroundTransparency = 1
-    frame.BorderSizePixel = 0
-    frame.ScrollBarThickness = 3
-    frame.ScrollBarImageColor3 = Color3.fromRGB(100,100,120)
-    frame.Visible = false
-    frame.Parent = content
-    Instance.new("UIListLayout", frame).Padding = UDim.new(0, 8)
-
-    tabs[name] = btn
-    tabContents[name] = frame
-
-    btn.MouseButton1Click:Connect(function()
-        for n, f in pairs(tabContents) do
-            f.Visible = false
-            tabs[n].BackgroundColor3 = Color3.fromRGB(35, 35, 48)
-            tabs[n].TextColor3 = Color3.fromRGB(180,180,180)
-        end
-        frame.Visible = true
-        btn.BackgroundColor3 = Color3.fromRGB(90, 60, 200)
-        btn.TextColor3 = Color3.fromRGB(255,255,255)
-        activeTab = name
-    end)
-    return frame
-end
-
-local function mkToggle(parent, label, state, callback)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -8, 0, 36)
-    row.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
-    row.BorderSizePixel = 0
-    row.Parent = parent
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -50, 1, 0)
-    lbl.Position = UDim2.new(0, 10, 0, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = label
-    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
-    lbl.TextSize = 13
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = row
-
-    local tog = Instance.new("TextButton")
-    tog.Size = UDim2.new(0, 36, 0, 20)
-    tog.Position = UDim2.new(1, -44, 0.5, -10)
-    tog.BorderSizePixel = 0
-    tog.Text = ""
-    tog.Parent = row
-    Instance.new("UICorner", tog).CornerRadius = UDim.new(0, 10)
-
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 14, 0, 14)
-    knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
-    knob.BackgroundColor3 = Color3.fromRGB(255,255,255)
-    knob.BorderSizePixel = 0
-    knob.Parent = tog
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-    local on = state
-    local function refresh()
-        tog.BackgroundColor3 = on and Color3.fromRGB(90,60,200) or Color3.fromRGB(60,60,75)
-        TweenService:Create(knob, TweenInfo.new(0.15), {
-            Position = on and UDim2.new(1,-17,0.5,-7) or UDim2.new(0,3,0.5,-7)
-        }):Play()
-    end
-    refresh()
-
-    tog.MouseButton1Click:Connect(function()
-        on = not on
-        refresh()
-        callback(on)
-    end)
-    return tog
-end
-
-local function mkSlider(parent, label, min, max, val, callback)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -8, 0, 50)
-    row.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
-    row.BorderSizePixel = 0
-    row.Parent = parent
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -10, 0, 20)
-    lbl.Position = UDim2.new(0, 10, 0, 4)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = label .. ": " .. val
-    lbl.TextColor3 = Color3.fromRGB(220,220,220)
-    lbl.TextSize = 12
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = row
-
-    local track = Instance.new("Frame")
-    track.Size = UDim2.new(1, -20, 0, 6)
-    track.Position = UDim2.new(0, 10, 0, 32)
-    track.BackgroundColor3 = Color3.fromRGB(50,50,65)
-    track.BorderSizePixel = 0
-    track.Parent = row
-    Instance.new("UICorner", track).CornerRadius = UDim.new(1,0)
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((val-min)/(max-min), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(90,60,200)
-    fill.BorderSizePixel = 0
-    fill.Parent = track
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1,0)
-
-    local dragging = false
-    track.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end
-    end)
-    UIS.InputEnded:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
-    end)
-    UIS.InputChanged:Connect(function(i)
-        if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
-            local rel = math.clamp((i.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-            local v = math.floor(min + (max-min)*rel)
-            fill.Size = UDim2.new(rel, 0, 1, 0)
-            lbl.Text = label .. ": " .. v
-            callback(v)
-        end
-    end)
-end
-
--- 탭 구성
-local espTab = mkTab("ESP")
-local aimTab = mkTab("Aimbot")
-local miscTab = mkTab("Misc")
-
--- ESP 탭
-mkToggle(espTab, "ESP 활성화", CFG.esp, function(v) CFG.esp = v end)
-mkSlider(espTab, "최대 거리", 100, 1500, CFG.dist, function(v) CFG.dist = v end)
-
--- Aimbot 탭
-mkToggle(aimTab, "에임봇 활성화", CFG.aimbot, function(v) CFG.aimbot = v end)
-mkSlider(aimTab, "FOV", 50, 500, CFG.fov, function(v) CFG.fov = v end)
-mkSlider(aimTab, "부드러움", 1, 100, math.floor(CFG.smooth*100), function(v) CFG.smooth = v/100 end)
-
--- Misc 탭
-local keyLabel = Instance.new("TextLabel")
-keyLabel.Size = UDim2.new(1,-8,0,30)
-keyLabel.BackgroundColor3 = Color3.fromRGB(28,28,38)
-keyLabel.TextColor3 = Color3.fromRGB(200,200,200)
-keyLabel.Text = "에임봇 키: Q (고정)"
-keyLabel.TextSize = 13
-keyLabel.Font = Enum.Font.Gotham
-keyLabel.BorderSizePixel = 0
-keyLabel.Parent = miscTab
-Instance.new("UICorner", keyLabel).CornerRadius = UDim.new(0,6)
-
--- 첫 탭 활성화
-tabs["ESP"].MouseButton1Click:Fire()
-
--- INSERT로 메뉴 토글
-UIS.InputBegan:Connect(function(i, g)
-    if not g and i.KeyCode == Enum.KeyCode.Insert then
-        main.Visible = not main.Visible
-    end
-end)
-
--- ── ESP 로직 ──────────────────────────────────────────────────────────────────
-
-local drawTags = {}
-
+-- ESP
+local tags = {}
 local function removeTag(p)
-    if drawTags[p] then
-        for _, d in pairs(drawTags[p]) do
-            pcall(function() d.Visible=false d:Remove() end)
-        end
-        drawTags[p] = nil
+    if tags[p] then
+        for _, d in pairs(tags[p]) do pcall(function() d.Visible=false d:Remove() end) end
+        tags[p] = nil
     end
 end
 
-local function mkD(t, props)
-    local ok, d = pcall(Drawing.new, t)
-    if not ok then return nil end
-    for k,v in pairs(props) do pcall(function() d[k]=v end) end
-    return d
-end
-
-local function updateESP()
+RunService.RenderStepped:Connect(function()
     for _, p in ipairs(Players:GetPlayers()) do
         if p == lp then continue end
         local char = p.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         local head = char and char:FindFirstChild("Head")
-        local hum  = char and char:FindFirstChildOfClass("Humanoid")
-
-        if not CFG.esp or not (root and head and hum) or hum.Health <= 0 then
-            removeTag(p); continue
-        end
-
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not (root and head and hum) or hum.Health <= 0 then removeTag(p) continue end
         local dist = (cam.CFrame.Position - root.Position).Magnitude
-        if dist > CFG.dist then removeTag(p); continue end
+        if dist > 800 then removeTag(p) continue end
 
-        local topV, topZ, on1 = cam:WorldToViewportPoint(head.Position + Vector3.new(0,0.7,0))
-        local botV, _,   on2  = cam:WorldToViewportPoint(root.Position - Vector3.new(0,2.5,0))
-        if not (on1 and on2 and topZ > 0) then removeTag(p); continue end
+        local t1, d1, s1 = cam:WorldToViewportPoint(head.Position + Vector3.new(0,0.7,0))
+        local t2, d2, s2 = cam:WorldToViewportPoint(root.Position - Vector3.new(0,2.5,0))
+        if not (s1 and s2 and d1 > 0) then removeTag(p) continue end
 
-        local ts = Vector2.new(topV.X, topV.Y)
-        local bs = Vector2.new(botV.X, botV.Y)
-        local h  = math.abs(ts.Y - bs.Y)
-        if h < 5 then removeTag(p); continue end
+        local top = Vector2.new(t1.X, t1.Y)
+        local bot = Vector2.new(t2.X, t2.Y)
+        local h = math.abs(top.Y - bot.Y)
+        if h < 5 then removeTag(p) continue end
         local w = h * 0.5
-        local x = ts.X - w/2
+        local x = top.X - w/2
 
-        if not drawTags[p] then
-            drawTags[p] = {
-                box  = mkD("Square", {Filled=false, Thickness=1.5, Color=Color3.fromRGB(255,50,50)}),
-                name = mkD("Text",   {Size=14, Center=true, Outline=true, Color=Color3.fromRGB(255,255,255)}),
-                dist = mkD("Text",   {Size=12, Center=true, Outline=true, Color=Color3.fromRGB(180,180,180)}),
-                hpbg = mkD("Square", {Filled=true, Color=Color3.fromRGB(20,20,20)}),
-                hp   = mkD("Square", {Filled=true, Color=Color3.fromRGB(0,220,60)}),
+        if not tags[p] then
+            local function D(t, pr)
+                local ok, obj = pcall(Drawing.new, t)
+                if not ok then return nil end
+                for k,v in pairs(pr) do pcall(function() obj[k]=v end) end
+                return obj
+            end
+            tags[p] = {
+                box  = D("Square", {Filled=false, Thickness=1.5, Color=Color3.fromRGB(255,50,50)}),
+                name = D("Text",   {Size=14, Center=true, Outline=true, Color=Color3.fromRGB(255,255,255)}),
+                dist = D("Text",   {Size=12, Center=true, Outline=true, Color=Color3.fromRGB(180,180,180)}),
+                hpbg = D("Square", {Filled=true, Color=Color3.fromRGB(20,20,20)}),
+                hp   = D("Square", {Filled=true, Color=Color3.fromRGB(0,220,60)}),
             }
         end
 
-        local t = drawTags[p]
-        if not t.box then removeTag(p); continue end
-
+        local t = tags[p]
+        if not t or not t.box then continue end
         local hpPct = math.clamp(hum.Health/hum.MaxHealth, 0, 1)
-        local barH  = math.max(1, h*hpPct)
+        local barH = math.max(1, h*hpPct)
 
-        t.box.Size=Vector2.new(w,h) t.box.Position=Vector2.new(x,ts.Y) t.box.Visible=true
-        t.name.Text=p.DisplayName t.name.Position=Vector2.new(ts.X,ts.Y-17) t.name.Visible=true
-        t.dist.Text=string.format("[%.0f]",dist) t.dist.Position=Vector2.new(ts.X,bs.Y+2) t.dist.Visible=true
-        t.hpbg.Size=Vector2.new(4,h) t.hpbg.Position=Vector2.new(x-6,ts.Y) t.hpbg.Visible=true
-        t.hp.Size=Vector2.new(4,barH) t.hp.Position=Vector2.new(x-6,ts.Y+(h-barH))
+        t.box.Size=Vector2.new(w,h) t.box.Position=Vector2.new(x,top.Y) t.box.Visible=true
+        t.name.Text=p.DisplayName t.name.Position=Vector2.new(top.X,top.Y-17) t.name.Visible=true
+        t.dist.Text=string.format("[%.0f]",dist) t.dist.Position=Vector2.new(top.X,bot.Y+2) t.dist.Visible=true
+        t.hpbg.Size=Vector2.new(4,h) t.hpbg.Position=Vector2.new(x-6,top.Y) t.hpbg.Visible=true
+        t.hp.Size=Vector2.new(4,barH) t.hp.Position=Vector2.new(x-6,top.Y+(h-barH))
         t.hp.Color=Color3.fromRGB(math.floor((1-hpPct)*255),math.floor(hpPct*220),50) t.hp.Visible=true
     end
-end
-
--- ── 에임봇 로직 ───────────────────────────────────────────────────────────────
-
-local holding = false
-UIS.InputBegan:Connect(function(i,g)
-    if not g and i.KeyCode == CFG.key then holding=true end
-end)
-UIS.InputEnded:Connect(function(i)
-    if i.KeyCode == CFG.key then holding=false end
 end)
 
+-- 에임봇 Q
 local function getTarget()
-    local best, bestDist = nil, math.huge
-    local fovPx = (cam.ViewportSize.X/(2*math.tan(math.rad(cam.FieldOfView/2))))
-                * math.tan(math.rad(CFG.fov/2))
+    local best, bestD = nil, math.huge
+    local fovPx = (cam.ViewportSize.X/(2*math.tan(math.rad(cam.FieldOfView/2))))*math.tan(math.rad(150/2))
     for _, p in ipairs(Players:GetPlayers()) do
         if p == lp then continue end
         local char = p.Character
         local head = char and char:FindFirstChild("Head")
-        local hum  = char and char:FindFirstChildOfClass("Humanoid")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not (head and hum) or hum.Health <= 0 then continue end
         local vp, depth, on = cam:WorldToViewportPoint(head.Position)
         if not on or depth <= 0 then continue end
         local d = (Vector2.new(vp.X,vp.Y) - cam.ViewportSize/2).Magnitude
-        if d < fovPx and d < bestDist then best=head; bestDist=d end
+        if d < fovPx and d < bestD then best=head bestD=d end
     end
     return best
 end
 
-Players.PlayerRemoving:Connect(removeTag)
+local holding = false
+UIS.InputBegan:Connect(function(i,g) if not g and i.KeyCode==Enum.KeyCode.Q then holding=true end end)
+UIS.InputEnded:Connect(function(i) if i.KeyCode==Enum.KeyCode.Q then holding=false end end)
 
-RunService.RenderStepped:Connect(function()
-    updateESP()
-    if CFG.aimbot and holding then
-        local t = getTarget()
-        if t then
-            cam.CFrame = cam.CFrame:Lerp(
-                CFrame.lookAt(cam.CFrame.Position, t.Position), CFG.smooth)
-        end
-    end
+RunService.Heartbeat:Connect(function()
+    if not holding then return end
+    local t = getTarget()
+    if not t then return end
+    cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, t.Position), 0.25)
 end)
 
-print("[rivals] loaded | INSERT = 메뉴 토글 | Q = aimbot")
+Players.PlayerRemoving:Connect(removeTag)
+print("[rivals] ESP on | Q = aimbot")
