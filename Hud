@@ -1,4 +1,4 @@
--- UNTITLED RPG HUB — 오토팜 + 매크로 방지 자동 해결
+-- UNTITLED RPG HUB — 오토팜 + 매크로 방지
 -- Solara Execute
 
 local Players = game:GetService("Players")
@@ -23,9 +23,10 @@ RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
--- ── 매크로 방지 자동 해결 ─────────────────────────────────────────────────────
+-- ── 매크로 방지 ───────────────────────────────────────────────────────────────
 
 local macroStatus = "대기중"
+local solving = false
 
 local function findInputLabel()
     for _, obj in ipairs(gui:GetDescendants()) do
@@ -38,27 +39,14 @@ local function findInputLabel()
     return nil
 end
 
-local function findButton(guiRoot, digit)
-    for _, obj in ipairs(guiRoot:GetDescendants()) do
-        if obj:IsA("TextButton") and obj.Name == digit and obj.Text == digit then
+local function findTextBox()
+    for _, obj in ipairs(gui:GetDescendants()) do
+        if obj:IsA("TextBox") then
             return obj
         end
     end
     return nil
 end
-
-local function clickBtn(btn)
-    pcall(function() firebutton(btn) end)
-    task.wait(0.05)
-    pcall(function()
-        local pos = btn.AbsolutePosition + btn.AbsoluteSize / 2
-        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
-        task.wait(0.05)
-        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
-    end)
-end
-
-local solving = false
 
 local function solveAntiMacro()
     if solving then return end
@@ -68,39 +56,52 @@ local function solveAntiMacro()
     local numStr = string.match(label.Text, "(%d%d%d%d)")
     if not numStr then return end
 
+    local tb = findTextBox()
+    if not tb then
+        print("[macro] TextBox 없음")
+        return
+    end
+
     solving = true
     macroStatus = "풀이중: " .. numStr
     print("[macro] 감지: " .. numStr)
 
-    -- 루트 GUI 찾기
-    local root = label
-    while root and not root:IsA("ScreenGui") do
-        root = root.Parent
-    end
-    if not root then solving = false return end
-
     task.wait(0.3)
 
-    for i = 1, #numStr do
-        local digit = string.sub(numStr, i, i)
-        local btn = findButton(root, digit)
-        if btn then
-            clickBtn(btn)
-            print("[macro] 클릭: " .. digit)
-            task.wait(0.3)
-        else
-            print("[macro] 버튼 없음: " .. digit)
-        end
-    end
+    -- TextBox 클릭해서 포커스
+    pcall(function()
+        local pos = tb.AbsolutePosition + tb.AbsoluteSize / 2
+        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
+        task.wait(0.1)
+        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
+    end)
+    task.wait(0.2)
+
+    -- 포커스 잡기
+    pcall(function() tb:CaptureFocus() end)
+    task.wait(0.1)
+
+    -- 텍스트 직접 입력
+    pcall(function() tb.Text = numStr end)
+    task.wait(0.1)
+
+    -- 엔터로 확인
+    pcall(function()
+        VIM:SendKeyEvent(true, Enum.KeyCode.Return, false, game)
+        task.wait(0.05)
+        VIM:SendKeyEvent(false, Enum.KeyCode.Return, false, game)
+    end)
+
+    -- ReleaseFocus
+    pcall(function() tb:ReleaseFocus(true) end)
 
     macroStatus = "완료: " .. numStr
-    print("[macro] 완료")
+    print("[macro] 완료: " .. numStr)
     task.wait(2)
     macroStatus = "대기중"
     solving = false
 end
 
--- 감시 루프
 task.spawn(function()
     while true do
         task.wait(0.8)
@@ -118,12 +119,8 @@ end)
 local farming = false
 local farmStatus = "대기중"
 
-local function getChar()
-    return lp.Character
-end
-
 local function findNearestMob()
-    local char = getChar()
+    local char = lp.Character
     if not char then return nil end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return nil end
@@ -136,10 +133,7 @@ local function findNearestMob()
         if f then searchRoot = f break end
     end
 
-    local list = searchRoot == workspace
-        and workspace:GetChildren()
-        or searchRoot:GetChildren()
-
+    local list = searchRoot == workspace and workspace:GetChildren() or searchRoot:GetChildren()
     for _, obj in ipairs(list) do
         if not obj:IsA("Model") or obj == char then continue end
         local mobHum = obj:FindFirstChildOfClass("Humanoid")
@@ -158,7 +152,7 @@ local function findNearestMob()
 end
 
 local function attack(mob)
-    local char = getChar()
+    local char = lp.Character
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
@@ -187,14 +181,13 @@ end
 
 local function farmLoop()
     while farming do
-        -- 매크로 방지 팝업 뜨면 대기
         if findInputLabel() then
             farmStatus = "매크로 방지 처리중..."
             task.wait(1)
             continue
         end
 
-        local char = getChar()
+        local char = lp.Character
         if not char then task.wait(1) continue end
         local hum = char:FindFirstChildOfClass("Humanoid")
         if not hum then task.wait(1) continue end
@@ -278,13 +271,13 @@ farmBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-local function mkLabel(text, yPos)
+local function mkLabel(text, yPos, color)
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1,-20,0,22)
     l.Position = UDim2.new(0,10,0,yPos)
     l.BackgroundTransparency = 1
     l.Text = text
-    l.TextColor3 = Color3.fromRGB(180,180,180)
+    l.TextColor3 = color or Color3.fromRGB(180,180,180)
     l.TextSize = 11
     l.Font = Enum.Font.Gotham
     l.TextXAlignment = Enum.TextXAlignment.Left
@@ -292,10 +285,9 @@ local function mkLabel(text, yPos)
     return l
 end
 
-local afkLbl    = mkLabel("AFK 방지: ON  |  매크로: AUTO", 88)
-afkLbl.TextColor3 = Color3.fromRGB(0,200,100)
-local farmLbl   = mkLabel("팜 상태: 대기중", 114)
-local macroLbl  = mkLabel("매크로: 대기중", 138)
+mkLabel("AFK 방지: ON  |  매크로: AUTO", 88, Color3.fromRGB(0,200,100))
+local farmLbl  = mkLabel("팜 상태: 대기중", 114)
+local macroLbl = mkLabel("매크로: 대기중", 138)
 
 RunService.Heartbeat:Connect(function()
     farmLbl.Text  = "팜 상태: " .. farmStatus
@@ -308,4 +300,4 @@ UIS.InputBegan:Connect(function(i,g)
     end
 end)
 
-print("[RPG Hub] loaded | INSERT = 메뉴 | 오토팜 버튼으로 시작")
+print("[RPG Hub] loaded | INSERT = 메뉴")
