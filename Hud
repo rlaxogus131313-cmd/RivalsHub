@@ -1,5 +1,5 @@
 -- UNTITLED RPG HUB
--- Solara Execute | INSERT = 메뉴 토글
+-- Solara Execute | INSERT = 메뉴 | X = 닫기
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -81,7 +81,7 @@ gui.DescendantAdded:Connect(function()
     task.wait(0.3) pcall(solveAntiMacro)
 end)
 
--- ── 오토팜 설정 ───────────────────────────────────────────────────────────────
+-- ── 오토팜 ───────────────────────────────────────────────────────────────────
 
 local CFG = {
     farming  = false,
@@ -96,12 +96,29 @@ local CFG = {
 local SKILL_CD   = 0.5
 local farmStatus = "대기중"
 
+-- 위치 고정용
+local lockedCFrame = nil
+local lockActive   = false
+
 local DIR_OFFSET = {
     ["앞"]    = Vector3.new(0, 0,  1),
     ["뒤"]    = Vector3.new(0, 0, -1),
     ["왼쪽"]  = Vector3.new( 1, 0,  0),
     ["오른쪽"]= Vector3.new(-1, 0,  0),
 }
+
+-- 위치 고정 루프 — Heartbeat마다 CFrame 강제 유지
+RunService.Heartbeat:Connect(function()
+    if not lockActive or not lockedCFrame then return end
+    local char = lp.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    -- 서버 보정이 밀어내도 계속 되돌림
+    if (hrp.Position - lockedCFrame.Position).Magnitude > 1 then
+        pcall(function() hrp.CFrame = lockedCFrame end)
+    end
+end)
 
 local function pressKey(key)
     pcall(function()
@@ -155,51 +172,40 @@ local function findNearestMob()
     return nearest, nearestDist
 end
 
-local function moveToMob(mob)
-    local char = lp.Character
-    if not char then return end
-    local hrp  = char:FindFirstChild("HumanoidRootPart")
-    local hum  = char:FindFirstChildOfClass("Humanoid")
+local function calcTargetCFrame(mob)
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
-    if not (hrp and hum and mobHRP) then return end
-
+    if not mobHRP then return nil end
     local offset = (DIR_OFFSET[CFG.tpDir] or Vector3.new(0,0,-1)) * CFG.tpDist
-    -- 텔레포트 위치 계산에 HumanoidRootPart의 방향을 고려하도록 수정
-    local targetCFrame = mobHRP.CFrame * CFrame.new(offset)
-    local targetPos = targetCFrame.Position
-
-    local dist = (hrp.Position - targetPos).Magnitude
-
-    if dist > 3 then
-        -- 텔레포트 시도
-        local ok = pcall(function()
-            hrp.CFrame = targetCFrame * CFrame.Angles(0, math.atan2(-(targetPos.X - mobHRP.Position.X), -(targetPos.Z - mobHRP.Position.Z)), 0) -- 방향 고려
-        end)
-        -- 텔레포트 막혔으면 MoveTo로 이동
-        if not ok or (hrp.Position - targetPos).Magnitude > 5 then
-            hum:MoveTo(targetPos)
-            local waited = 0
-            while (hrp.Position - targetPos).Magnitude > 4 and waited < 3 do
-                task.wait(0.1)
-                waited = waited + 0.1
-            end
-        end
-    end
+    local worldPos = mobHRP.CFrame * CFrame.new(offset)
+    -- 몹을 바라보는 방향
+    local lookCF = CFrame.lookAt(worldPos.Position, mobHRP.Position)
+    return lookCF
 end
 
 local function farmLoop()
     while CFG.farming do
         if findInputLabel() then
+            lockActive = false
             farmStatus = "매크로 방지 처리중..."
             task.wait(1)
             continue
         end
 
         local char = lp.Character
-        if not char then task.wait(1) continue end
+        if not char then
+            lockActive = false
+            task.wait(1)
+            continue
+        end
         local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hum then task.wait(1) continue end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if not (hum and hrp) then
+            lockActive = false
+            task.wait(1)
+            continue
+        end
         if hum.Health <= 0 then
+            lockActive = false
             farmStatus = "사망 대기중"
             task.wait(3)
             continue
@@ -207,21 +213,51 @@ local function farmLoop()
 
         local mob, dist = findNearestMob()
         if not mob then
+            lockActive = false
             farmStatus = "몹 없음"
             task.wait(1)
             continue
         end
 
         farmStatus = string.format("파밍: %s [%.0f]", mob.Name, dist)
-        moveToMob(mob)
 
+        -- 목표 위치 계산
+        local targetCF = calcTargetCFrame(mob)
+        if not targetCF then
+            lockActive = false
+            task.wait(0.5)
+            continue
+        end
+
+        -- 텔포 + 고정 걸기
+        pcall(function() hrp.CFrame = targetCF end)
+        lockedCFrame = targetCF
+        lockActive   = true
+
+        -- 스킬 연타
         if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
         if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
         if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
         if CFG.useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_CD) end
 
+        -- 몹이 죽었거나 위치가 바뀌면 고정 해제하고 다음 몹으로
+        local mobHRP = mob:FindFirstChild("HumanoidRootPart")
+        local mobHum = mob:FindFirstChildOfClass("Humanoid")
+        if not mobHRP or not mobHum or mobHum.Health <= 0 then
+            lockActive = false
+        else
+            -- 몹 이동하면 고정 위치 갱신
+            local newCF = calcTargetCFrame(mob)
+            if newCF and (newCF.Position - targetCF.Position).Magnitude > 2 then
+                lockedCFrame = newCF
+                pcall(function() hrp.CFrame = newCF end)
+            end
+        end
+
         task.wait(0.05)
     end
+
+    lockActive = false
     farmStatus = "정지됨"
 end
 
@@ -243,7 +279,6 @@ main.Draggable = true
 main.Parent = sg
 Instance.new("UICorner", main).CornerRadius = UDim.new(0,8)
 
--- 타이틀바
 local titleBar = Instance.new("Frame")
 titleBar.Size = UDim2.new(1,0,0,32)
 titleBar.BackgroundColor3 = Color3.fromRGB(30,30,42)
@@ -262,7 +297,6 @@ titleLbl.Font = Enum.Font.GothamBold
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Parent = titleBar
 
--- X 닫기 버튼 - 여기 수정!
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0,24,0,24)
 closeBtn.Position = UDim2.new(1,-30,0.5,-12)
@@ -274,11 +308,8 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.BorderSizePixel = 0
 closeBtn.Parent = titleBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0,5)
-closeBtn.MouseButton1Click:Connect(function()
-    main.Visible = false -- GUI 숨김
-end)
+closeBtn.MouseButton1Click:Connect(function() main.Visible = false end)
 
--- 헬퍼 함수들
 local function mkSection(text, yPos)
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1,-20,0,16)
@@ -329,12 +360,8 @@ local function mkToggle(text, yPos, init, cb)
 
     local state = init
     local function refresh()
-        btn.BackgroundColor3 = state
-            and Color3.fromRGB(90,60,200)
-            or  Color3.fromRGB(55,55,70)
-        knob.Position = state
-            and UDim2.new(1,-17,0.5,-7)
-            or  UDim2.new(0,3,0.5,-7)
+        btn.BackgroundColor3 = state and Color3.fromRGB(90,60,200) or Color3.fromRGB(55,55,70)
+        knob.Position = state and UDim2.new(1,-17,0.5,-7) or UDim2.new(0,3,0.5,-7)
     end
     refresh()
     btn.MouseButton1Click:Connect(function()
@@ -434,6 +461,19 @@ local function mkDirSelector(yPos)
                     and Color3.fromRGB(90,60,200)
                     or  Color3.fromRGB(40,40,55)
             end
+            -- 방향 바뀌면 고정 위치 갱신
+            if lockActive then
+                local mob = findNearestMob()
+                if mob then
+                    local newCF = calcTargetCFrame(mob)
+                    if newCF then
+                        lockedCFrame = newCF
+                        local char = lp.Character
+                        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                        if hrp then pcall(function() hrp.CFrame = newCF end) end
+                    end
+                end
+            end
         end)
     end
 end
@@ -452,7 +492,6 @@ local function mkStatLbl(text, yPos, color)
     return l
 end
 
--- 레이아웃
 mkSection("── 오토팜 ──", 40)
 mkToggle("오토팜", 58, false, function(v)
     CFG.farming = v
@@ -466,7 +505,21 @@ mkToggle("R 스킬",            188, true,  function(v) CFG.useR = v end)
 mkToggle("T 스킬",            224, true,  function(v) CFG.useT = v end)
 
 mkSection("── 텔레포트 ──", 264)
-mkSlider("거리 (스터드)", 282, 2, 20, CFG.tpDist, function(v) CFG.tpDist = v end)
+mkSlider("거리 (스터드)", 282, 2, 20, CFG.tpDist, function(v)
+    CFG.tpDist = v
+    if lockActive then
+        local mob = findNearestMob()
+        if mob then
+            local newCF = calcTargetCFrame(mob)
+            if newCF then
+                lockedCFrame = newCF
+                local char = lp.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if hrp then pcall(function() hrp.CFrame = newCF end) end
+            end
+        end
+    end
+end)
 mkDirSelector(334)
 
 mkSection("── 상태 ──", 374)
@@ -479,7 +532,6 @@ RunService.Heartbeat:Connect(function()
     macroStatLbl.Text = "매크로: " .. macroStatus
 end)
 
--- INSERT 토글 / X 버튼으로 닫은 후 INSERT로 다시 열기
 UIS.InputBegan:Connect(function(i,g)
     if not g and i.KeyCode == Enum.KeyCode.Insert then
         main.Visible = not main.Visible
