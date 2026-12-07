@@ -1,5 +1,5 @@
 -- UNTITLED RPG HUB
--- Solara Execute | INSERT = 메뉴
+-- Solara Execute | INSERT = 메뉴 토글
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -89,19 +89,18 @@ local CFG = {
     useE     = true,
     useR     = true,
     useT     = true,
-    tpDist   = 5,       -- 몹과의 유지 거리 (스터드)
-    tpDir    = "앞",    -- 앞 뒤 왼쪽 오른쪽
+    tpDist   = 6,
+    tpDir    = "뒤",
 }
 
-local SKILL_CD = 0.5
+local SKILL_CD   = 0.5
 local farmStatus = "대기중"
 
--- 방향 → CFrame 오프셋
 local DIR_OFFSET = {
     ["앞"]    = Vector3.new(0, 0,  1),
     ["뒤"]    = Vector3.new(0, 0, -1),
-    ["왼쪽"]  = Vector3.new( 1, 0, 0),
-    ["오른쪽"]= Vector3.new(-1, 0, 0),
+    ["왼쪽"]  = Vector3.new( 1, 0,  0),
+    ["오른쪽"]= Vector3.new(-1, 0,  0),
 }
 
 local function pressKey(key)
@@ -135,7 +134,10 @@ local function findNearestMob()
         if f then searchRoot = f break end
     end
 
-    local list = searchRoot == workspace and workspace:GetChildren() or searchRoot:GetChildren()
+    local list = searchRoot == workspace
+        and workspace:GetChildren()
+        or  searchRoot:GetChildren()
+
     for _, obj in ipairs(list) do
         if not obj:IsA("Model") or obj == char then continue end
         local mobHum = obj:FindFirstChildOfClass("Humanoid")
@@ -153,18 +155,39 @@ local function findNearestMob()
     return nearest, nearestDist
 end
 
-local function tpToMob(mob)
+local function moveToMob(mob)
     local char = lp.Character
     if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local hrp  = char:FindFirstChild("HumanoidRootPart")
+    local hum  = char:FindFirstChildOfClass("Humanoid")
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
-    if not (hrp and mobHRP) then return end
+    if not (hrp and hum and mobHRP) then return end
 
-    local offset = (DIR_OFFSET[CFG.tpDir] or Vector3.new(0,0,1)) * CFG.tpDist
-    -- 몹의 Look방향 기준으로 오프셋 적용
-    local mobCF = mobHRP.CFrame
-    local worldOffset = mobCF:VectorToWorldSpace(offset)
-    hrp.CFrame = CFrame.new(mobHRP.Position + worldOffset) * CFrame.Angles(0, math.atan2(-worldOffset.X, -worldOffset.Z), 0)
+    local offset = (DIR_OFFSET[CFG.tpDir] or Vector3.new(0,0,-1)) * CFG.tpDist
+    local target = mobHRP.CFrame * CFrame.new(offset)
+    local targetPos = target.Position
+
+    local dist = (hrp.Position - targetPos).Magnitude
+
+    if dist > 3 then
+        -- 텔레포트 시도
+        local ok = pcall(function()
+            hrp.CFrame = CFrame.new(targetPos) *
+                CFrame.Angles(0, math.atan2(
+                    -(targetPos.X - mobHRP.Position.X),
+                    -(targetPos.Z - mobHRP.Position.Z)
+                ), 0)
+        end)
+        -- 텔레포트 막혔으면 MoveTo로 이동
+        if not ok or (hrp.Position - targetPos).Magnitude > 5 then
+            hum:MoveTo(targetPos)
+            local waited = 0
+            while (hrp.Position - targetPos).Magnitude > 4 and waited < 3 do
+                task.wait(0.1)
+                waited = waited + 0.1
+            end
+        end
+    end
 end
 
 local function farmLoop()
@@ -193,18 +216,12 @@ local function farmLoop()
         end
 
         farmStatus = string.format("파밍: %s [%.0f]", mob.Name, dist)
+        moveToMob(mob)
 
-        -- 설정 거리보다 멀거나 너무 가까우면 텔레포트
-        if dist > CFG.tpDist + 2 or dist < CFG.tpDist - 2 then
-            tpToMob(mob)
-            task.wait(0.15)
-        end
-
-        -- 공격
-        if CFG.useClick then leftClick()                    task.wait(SKILL_CD) end
-        if CFG.useE     then pressKey(Enum.KeyCode.E)       task.wait(SKILL_CD) end
-        if CFG.useR     then pressKey(Enum.KeyCode.R)       task.wait(SKILL_CD) end
-        if CFG.useT     then pressKey(Enum.KeyCode.T)       task.wait(SKILL_CD) end
+        if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
+        if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
+        if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
+        if CFG.useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_CD) end
 
         task.wait(0.05)
     end
@@ -220,7 +237,7 @@ sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = gethui and gethui() or game.CoreGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 240, 0, 480)
+main.Size = UDim2.new(0, 240, 0, 490)
 main.Position = UDim2.new(0, 80, 0, 60)
 main.BackgroundColor3 = Color3.fromRGB(18,18,24)
 main.BorderSizePixel = 0
@@ -229,6 +246,7 @@ main.Draggable = true
 main.Parent = sg
 Instance.new("UICorner", main).CornerRadius = UDim.new(0,8)
 
+-- 타이틀바
 local titleBar = Instance.new("Frame")
 titleBar.Size = UDim2.new(1,0,0,32)
 titleBar.BackgroundColor3 = Color3.fromRGB(30,30,42)
@@ -237,7 +255,7 @@ titleBar.Parent = main
 Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0,8)
 
 local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1,-10,1,0)
+titleLbl.Size = UDim2.new(1,-42,1,0)
 titleLbl.Position = UDim2.new(0,10,0,0)
 titleLbl.BackgroundTransparency = 1
 titleLbl.Text = "RPG Hub"
@@ -247,9 +265,26 @@ titleLbl.Font = Enum.Font.GothamBold
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Parent = titleBar
 
+-- X 닫기 버튼
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0,24,0,24)
+closeBtn.Position = UDim2.new(1,-30,0.5,-12)
+closeBtn.BackgroundColor3 = Color3.fromRGB(200,50,50)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.fromRGB(255,255,255)
+closeBtn.TextSize = 13
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.BorderSizePixel = 0
+closeBtn.Parent = titleBar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0,5)
+closeBtn.MouseButton1Click:Connect(function()
+    main.Visible = false
+end)
+
+-- 헬퍼 함수들
 local function mkSection(text, yPos)
     local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1,-20,0,18)
+    l.Size = UDim2.new(1,-20,0,16)
     l.Position = UDim2.new(0,10,0,yPos)
     l.BackgroundTransparency = 1
     l.Text = text
@@ -297,8 +332,12 @@ local function mkToggle(text, yPos, init, cb)
 
     local state = init
     local function refresh()
-        btn.BackgroundColor3 = state and Color3.fromRGB(90,60,200) or Color3.fromRGB(55,55,70)
-        knob.Position = state and UDim2.new(1,-17,0.5,-7) or UDim2.new(0,3,0.5,-7)
+        btn.BackgroundColor3 = state
+            and Color3.fromRGB(90,60,200)
+            or  Color3.fromRGB(55,55,70)
+        knob.Position = state
+            and UDim2.new(1,-17,0.5,-7)
+            or  UDim2.new(0,3,0.5,-7)
     end
     refresh()
     btn.MouseButton1Click:Connect(function()
@@ -306,10 +345,9 @@ local function mkToggle(text, yPos, init, cb)
     end)
 end
 
--- 거리 슬라이더
 local function mkSlider(text, yPos, min, max, val, cb)
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1,-20,0,48)
+    row.Size = UDim2.new(1,-20,0,46)
     row.Position = UDim2.new(0,10,0,yPos)
     row.BackgroundColor3 = Color3.fromRGB(26,26,36)
     row.BorderSizePixel = 0
@@ -329,7 +367,7 @@ local function mkSlider(text, yPos, min, max, val, cb)
 
     local track = Instance.new("Frame")
     track.Size = UDim2.new(1,-20,0,6)
-    track.Position = UDim2.new(0,10,0,34)
+    track.Position = UDim2.new(0,10,0,33)
     track.BackgroundColor3 = Color3.fromRGB(50,50,65)
     track.BorderSizePixel = 0
     track.Parent = row
@@ -360,10 +398,9 @@ local function mkSlider(text, yPos, min, max, val, cb)
     end)
 end
 
--- 방향 선택 버튼
 local function mkDirSelector(yPos)
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1,-20,0,18)
+    lbl.Size = UDim2.new(1,-20,0,16)
     lbl.Position = UDim2.new(0,10,0,yPos)
     lbl.BackgroundTransparency = 1
     lbl.Text = "텔레포트 방향"
@@ -375,7 +412,7 @@ local function mkDirSelector(yPos)
 
     local dirs = {"앞","뒤","왼쪽","오른쪽"}
     local btns = {}
-    local btnW = (240-20) / 4 - 3
+    local btnW = math.floor((220 - 9) / 4)
 
     for i, dir in ipairs(dirs) do
         local btn = Instance.new("TextButton")
@@ -395,7 +432,7 @@ local function mkDirSelector(yPos)
 
         btn.MouseButton1Click:Connect(function()
             CFG.tpDir = dir
-            for _, d in pairs(dirs) do
+            for _, d in ipairs(dirs) do
                 btns[d].BackgroundColor3 = d == dir
                     and Color3.fromRGB(90,60,200)
                     or  Color3.fromRGB(40,40,55)
@@ -404,13 +441,13 @@ local function mkDirSelector(yPos)
     end
 end
 
-local function mkStatLabel(text, yPos)
+local function mkStatLbl(text, yPos, color)
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1,-20,0,18)
     l.Position = UDim2.new(0,10,0,yPos)
     l.BackgroundTransparency = 1
     l.Text = text
-    l.TextColor3 = Color3.fromRGB(160,160,160)
+    l.TextColor3 = color or Color3.fromRGB(160,160,160)
     l.TextSize = 11
     l.Font = Enum.Font.Gotham
     l.TextXAlignment = Enum.TextXAlignment.Left
@@ -420,35 +457,36 @@ end
 
 -- 레이아웃
 mkSection("── 오토팜 ──", 40)
-mkToggle("오토팜", 60, false, function(v)
+mkToggle("오토팜", 58, false, function(v)
     CFG.farming = v
     if v then task.spawn(farmLoop) end
 end)
 
-mkSection("── 스킬 ──", 100)
-mkToggle("좌클릭 (기본공격)", 118, true,  function(v) CFG.useClick = v end)
-mkToggle("E 스킬",            154, true,  function(v) CFG.useE = v end)
-mkToggle("R 스킬",            190, true,  function(v) CFG.useR = v end)
-mkToggle("T 스킬",            226, true,  function(v) CFG.useT = v end)
+mkSection("── 스킬 ──", 98)
+mkToggle("좌클릭 (기본공격)", 116, true,  function(v) CFG.useClick = v end)
+mkToggle("E 스킬",            152, true,  function(v) CFG.useE = v end)
+mkToggle("R 스킬",            188, true,  function(v) CFG.useR = v end)
+mkToggle("T 스킬",            224, true,  function(v) CFG.useT = v end)
 
-mkSection("── 텔레포트 ──", 266)
-mkSlider("거리 (스터드)", 284, 2, 20, CFG.tpDist, function(v) CFG.tpDist = v end)
-mkDirSelector(338)
+mkSection("── 텔레포트 ──", 264)
+mkSlider("거리 (스터드)", 282, 2, 20, CFG.tpDist, function(v) CFG.tpDist = v end)
+mkDirSelector(334)
 
-mkSection("── 상태 ──", 376)
-local farmStatLbl  = mkStatLabel("팜: 대기중",    394)
-local macroStatLbl = mkStatLabel("매크로: 대기중", 412)
-mkStatLabel("AFK: ON  |  매크로: AUTO", 430).TextColor3 = Color3.fromRGB(0,200,100)
+mkSection("── 상태 ──", 374)
+local farmStatLbl  = mkStatLbl("팜: 대기중",    392)
+local macroStatLbl = mkStatLbl("매크로: 대기중", 410)
+mkStatLbl("AFK: ON  |  매크로: AUTO", 428, Color3.fromRGB(0,200,100))
 
 RunService.Heartbeat:Connect(function()
     farmStatLbl.Text  = "팜: "    .. farmStatus
     macroStatLbl.Text = "매크로: " .. macroStatus
 end)
 
+-- INSERT 토글 / X 버튼으로 닫은 후 INSERT로 다시 열기
 UIS.InputBegan:Connect(function(i,g)
     if not g and i.KeyCode == Enum.KeyCode.Insert then
         main.Visible = not main.Visible
     end
 end)
 
-print("[RPG Hub] loaded | INSERT = 메뉴")
+print("[RPG Hub] loaded | INSERT = 메뉴 | X = 닫기")
