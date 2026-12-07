@@ -31,9 +31,7 @@ local solving = false
 local function findInputLabel()
     for _, obj in ipairs(gui:GetDescendants()) do
         if obj:IsA("TextLabel") and obj.Name == "Input" then
-            if string.find(obj.Text, "입력해주세요") then
-                return obj
-            end
+            if string.find(obj.Text, "입력해주세요") then return obj end
         end
     end
     return nil
@@ -45,18 +43,14 @@ local function solveAntiMacro()
     if not label then return end
     local numStr = string.match(label.Text, "(%d%d%d%d)")
     if not numStr then return end
-
     local tb = nil
     for _, obj in ipairs(gui:GetDescendants()) do
         if obj:IsA("TextBox") then tb = obj break end
     end
     if not tb then return end
-
     solving = true
     macroStatus = "풀이중: " .. numStr
-    print("[macro] 감지: " .. numStr)
     task.wait(0.3)
-
     pcall(function()
         local pos = tb.AbsolutePosition + tb.AbsoluteSize / 2
         VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
@@ -74,35 +68,41 @@ local function solveAntiMacro()
         VIM:SendKeyEvent(false, Enum.KeyCode.Return, false, game)
     end)
     pcall(function() tb:ReleaseFocus(true) end)
-
     macroStatus = "완료: " .. numStr
-    print("[macro] 완료: " .. numStr)
     task.wait(2)
     macroStatus = "대기중"
     solving = false
 end
 
 task.spawn(function()
-    while true do
-        task.wait(0.8)
-        pcall(solveAntiMacro)
-    end
+    while true do task.wait(0.8) pcall(solveAntiMacro) end
 end)
 gui.DescendantAdded:Connect(function()
-    task.wait(0.3)
-    pcall(solveAntiMacro)
+    task.wait(0.3) pcall(solveAntiMacro)
 end)
 
--- ── 오토팜 ───────────────────────────────────────────────────────────────────
+-- ── 오토팜 설정 ───────────────────────────────────────────────────────────────
 
-local farming   = false
-local useE      = true
-local useR      = true
-local useT      = true
-local useClick  = true
+local CFG = {
+    farming  = false,
+    useClick = true,
+    useE     = true,
+    useR     = true,
+    useT     = true,
+    tpDist   = 5,       -- 몹과의 유지 거리 (스터드)
+    tpDir    = "앞",    -- 앞 뒤 왼쪽 오른쪽
+}
+
+local SKILL_CD = 0.5
 local farmStatus = "대기중"
 
-local SKILL_COOLDOWN = 0.5  -- 스킬간 딜레이
+-- 방향 → CFrame 오프셋
+local DIR_OFFSET = {
+    ["앞"]    = Vector3.new(0, 0,  1),
+    ["뒤"]    = Vector3.new(0, 0, -1),
+    ["왼쪽"]  = Vector3.new( 1, 0, 0),
+    ["오른쪽"]= Vector3.new(-1, 0, 0),
+}
 
 local function pressKey(key)
     pcall(function()
@@ -113,8 +113,7 @@ local function pressKey(key)
 end
 
 local function leftClick()
-    local cam = workspace.CurrentCamera
-    local vp = cam.ViewportSize
+    local vp = workspace.CurrentCamera.ViewportSize
     pcall(function()
         VIM:SendMouseButtonEvent(vp.X/2, vp.Y/2, 0, true, game, 1)
         task.wait(0.05)
@@ -154,9 +153,22 @@ local function findNearestMob()
     return nearest, nearestDist
 end
 
+local function tpToMob(mob)
+    local char = lp.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local mobHRP = mob:FindFirstChild("HumanoidRootPart")
+    if not (hrp and mobHRP) then return end
+
+    local offset = (DIR_OFFSET[CFG.tpDir] or Vector3.new(0,0,1)) * CFG.tpDist
+    -- 몹의 Look방향 기준으로 오프셋 적용
+    local mobCF = mobHRP.CFrame
+    local worldOffset = mobCF:VectorToWorldSpace(offset)
+    hrp.CFrame = CFrame.new(mobHRP.Position + worldOffset) * CFrame.Angles(0, math.atan2(-worldOffset.X, -worldOffset.Z), 0)
+end
+
 local function farmLoop()
-    while farming do
-        -- 매크로 방지 팝업 뜨면 대기
+    while CFG.farming do
         if findInputLabel() then
             farmStatus = "매크로 방지 처리중..."
             task.wait(1)
@@ -180,25 +192,21 @@ local function farmLoop()
             continue
         end
 
-        -- 몹 옆으로 텔레포트
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        local mobHRP = mob:FindFirstChild("HumanoidRootPart")
-        if hrp and mobHRP then
-            if dist > 6 then
-                hrp.CFrame = mobHRP.CFrame * CFrame.new(0, 0, 4)
-                task.wait(0.1)
-            end
-        end
-
         farmStatus = string.format("파밍: %s [%.0f]", mob.Name, dist)
 
-        -- 공격
-        if useClick then leftClick() task.wait(SKILL_COOLDOWN) end
-        if useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_COOLDOWN) end
-        if useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_COOLDOWN) end
-        if useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_COOLDOWN) end
+        -- 설정 거리보다 멀거나 너무 가까우면 텔레포트
+        if dist > CFG.tpDist + 2 or dist < CFG.tpDist - 2 then
+            tpToMob(mob)
+            task.wait(0.15)
+        end
 
-        task.wait(0.1)
+        -- 공격
+        if CFG.useClick then leftClick()                    task.wait(SKILL_CD) end
+        if CFG.useE     then pressKey(Enum.KeyCode.E)       task.wait(SKILL_CD) end
+        if CFG.useR     then pressKey(Enum.KeyCode.R)       task.wait(SKILL_CD) end
+        if CFG.useT     then pressKey(Enum.KeyCode.T)       task.wait(SKILL_CD) end
+
+        task.wait(0.05)
     end
     farmStatus = "정지됨"
 end
@@ -212,8 +220,8 @@ sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = gethui and gethui() or game.CoreGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 230, 0, 310)
-main.Position = UDim2.new(0, 80, 0, 80)
+main.Size = UDim2.new(0, 240, 0, 480)
+main.Position = UDim2.new(0, 80, 0, 60)
 main.BackgroundColor3 = Color3.fromRGB(18,18,24)
 main.BorderSizePixel = 0
 main.Active = true
@@ -221,7 +229,6 @@ main.Draggable = true
 main.Parent = sg
 Instance.new("UICorner", main).CornerRadius = UDim.new(0,8)
 
--- 타이틀
 local titleBar = Instance.new("Frame")
 titleBar.Size = UDim2.new(1,0,0,32)
 titleBar.BackgroundColor3 = Color3.fromRGB(30,30,42)
@@ -240,72 +247,7 @@ titleLbl.Font = Enum.Font.GothamBold
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Parent = titleBar
 
--- 토글 생성 함수
-local function mkToggle(labelText, yPos, initState, callback)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1,-20,0,34)
-    row.Position = UDim2.new(0,10,0,yPos)
-    row.BackgroundColor3 = Color3.fromRGB(28,28,38)
-    row.BorderSizePixel = 0
-    row.Parent = main
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0,6)
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1,-50,1,0)
-    lbl.Position = UDim2.new(0,10,0,0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = labelText
-    lbl.TextColor3 = Color3.fromRGB(210,210,210)
-    lbl.TextSize = 12
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = row
-
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0,38,0,22)
-    btn.Position = UDim2.new(1,-46,0.5,-11)
-    btn.BorderSizePixel = 0
-    btn.Text = ""
-    btn.Parent = row
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(1,0)
-
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0,16,0,16)
-    knob.BackgroundColor3 = Color3.fromRGB(255,255,255)
-    knob.BorderSizePixel = 0
-    knob.Parent = btn
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1,0)
-
-    local state = initState
-    local function refresh()
-        btn.BackgroundColor3 = state and Color3.fromRGB(90,60,200) or Color3.fromRGB(55,55,70)
-        knob.Position = state and UDim2.new(1,-19,0.5,-8) or UDim2.new(0,3,0.5,-8)
-    end
-    refresh()
-
-    btn.MouseButton1Click:Connect(function()
-        state = not state
-        refresh()
-        callback(state)
-    end)
-    return btn
-end
-
-local function mkLabel(text, yPos, color)
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1,-20,0,20)
-    l.Position = UDim2.new(0,10,0,yPos)
-    l.BackgroundTransparency = 1
-    l.Text = text
-    l.TextColor3 = color or Color3.fromRGB(160,160,160)
-    l.TextSize = 11
-    l.Font = Enum.Font.Gotham
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Parent = main
-    return l
-end
-
-local function mkSectionLabel(text, yPos)
+local function mkSection(text, yPos)
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1,-20,0,18)
     l.Position = UDim2.new(0,10,0,yPos)
@@ -316,34 +258,190 @@ local function mkSectionLabel(text, yPos)
     l.Font = Enum.Font.GothamBold
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.Parent = main
+end
+
+local function mkToggle(text, yPos, init, cb)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1,-20,0,32)
+    row.Position = UDim2.new(0,10,0,yPos)
+    row.BackgroundColor3 = Color3.fromRGB(26,26,36)
+    row.BorderSizePixel = 0
+    row.Parent = main
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0,6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1,-50,1,0)
+    lbl.Position = UDim2.new(0,10,0,0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(210,210,210)
+    lbl.TextSize = 12
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0,38,0,20)
+    btn.Position = UDim2.new(1,-46,0.5,-10)
+    btn.BorderSizePixel = 0
+    btn.Text = ""
+    btn.Parent = row
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(1,0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0,14,0,14)
+    knob.BackgroundColor3 = Color3.fromRGB(255,255,255)
+    knob.BorderSizePixel = 0
+    knob.Parent = btn
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1,0)
+
+    local state = init
+    local function refresh()
+        btn.BackgroundColor3 = state and Color3.fromRGB(90,60,200) or Color3.fromRGB(55,55,70)
+        knob.Position = state and UDim2.new(1,-17,0.5,-7) or UDim2.new(0,3,0.5,-7)
+    end
+    refresh()
+    btn.MouseButton1Click:Connect(function()
+        state = not state; refresh(); cb(state)
+    end)
+end
+
+-- 거리 슬라이더
+local function mkSlider(text, yPos, min, max, val, cb)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1,-20,0,48)
+    row.Position = UDim2.new(0,10,0,yPos)
+    row.BackgroundColor3 = Color3.fromRGB(26,26,36)
+    row.BorderSizePixel = 0
+    row.Parent = main
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0,6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1,-10,0,22)
+    lbl.Position = UDim2.new(0,10,0,2)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text .. ": " .. val
+    lbl.TextColor3 = Color3.fromRGB(210,210,210)
+    lbl.TextSize = 12
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1,-20,0,6)
+    track.Position = UDim2.new(0,10,0,34)
+    track.BackgroundColor3 = Color3.fromRGB(50,50,65)
+    track.BorderSizePixel = 0
+    track.Parent = row
+    Instance.new("UICorner", track).CornerRadius = UDim.new(1,0)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((val-min)/(max-min),0,1,0)
+    fill.BackgroundColor3 = Color3.fromRGB(90,60,200)
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1,0)
+
+    local dragging = false
+    track.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
+            local rel = math.clamp((i.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+            local v = math.floor(min + (max-min)*rel)
+            fill.Size = UDim2.new(rel,0,1,0)
+            lbl.Text = text .. ": " .. v
+            cb(v)
+        end
+    end)
+end
+
+-- 방향 선택 버튼
+local function mkDirSelector(yPos)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1,-20,0,18)
+    lbl.Position = UDim2.new(0,10,0,yPos)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "텔레포트 방향"
+    lbl.TextColor3 = Color3.fromRGB(210,210,210)
+    lbl.TextSize = 12
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = main
+
+    local dirs = {"앞","뒤","왼쪽","오른쪽"}
+    local btns = {}
+    local btnW = (240-20) / 4 - 3
+
+    for i, dir in ipairs(dirs) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(0, btnW, 0, 26)
+        btn.Position = UDim2.new(0, 10 + (i-1)*(btnW+3), 0, yPos+20)
+        btn.BackgroundColor3 = dir == CFG.tpDir
+            and Color3.fromRGB(90,60,200)
+            or  Color3.fromRGB(40,40,55)
+        btn.Text = dir
+        btn.TextColor3 = Color3.fromRGB(220,220,220)
+        btn.TextSize = 11
+        btn.Font = Enum.Font.GothamSemibold
+        btn.BorderSizePixel = 0
+        btn.Parent = main
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0,5)
+        btns[dir] = btn
+
+        btn.MouseButton1Click:Connect(function()
+            CFG.tpDir = dir
+            for _, d in pairs(dirs) do
+                btns[d].BackgroundColor3 = d == dir
+                    and Color3.fromRGB(90,60,200)
+                    or  Color3.fromRGB(40,40,55)
+            end
+        end)
+    end
+end
+
+local function mkStatLabel(text, yPos)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1,-20,0,18)
+    l.Position = UDim2.new(0,10,0,yPos)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(160,160,160)
+    l.TextSize = 11
+    l.Font = Enum.Font.Gotham
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = main
     return l
 end
 
--- 오토팜 토글
-mkSectionLabel("── 오토팜 ──", 40)
-mkToggle("오토팜 ON/OFF", 60, false, function(v)
-    farming = v
+-- 레이아웃
+mkSection("── 오토팜 ──", 40)
+mkToggle("오토팜", 60, false, function(v)
+    CFG.farming = v
     if v then task.spawn(farmLoop) end
 end)
 
--- 스킬 토글
-mkSectionLabel("── 스킬 ──", 102)
-mkToggle("좌클릭 (기본공격)", 120, true,  function(v) useClick = v end)
-mkToggle("E 스킬",            158, true,  function(v) useE = v end)
-mkToggle("R 스킬",            196, true,  function(v) useR = v end)
-mkToggle("T 스킬",            234, true,  function(v) useT = v end)
+mkSection("── 스킬 ──", 100)
+mkToggle("좌클릭 (기본공격)", 118, true,  function(v) CFG.useClick = v end)
+mkToggle("E 스킬",            154, true,  function(v) CFG.useE = v end)
+mkToggle("R 스킬",            190, true,  function(v) CFG.useR = v end)
+mkToggle("T 스킬",            226, true,  function(v) CFG.useT = v end)
 
--- 상태
-mkSectionLabel("── 상태 ──", 276)
-local farmLbl  = mkLabel("팜: 대기중", 294)
-local macroLbl = mkLabel("매크로: 대기중", 274)
+mkSection("── 텔레포트 ──", 266)
+mkSlider("거리 (스터드)", 284, 2, 20, CFG.tpDist, function(v) CFG.tpDist = v end)
+mkDirSelector(338)
 
-mkLabel("AFK 방지: ON  |  매크로: AUTO", 276, Color3.fromRGB(0,200,100))
-local farmStatLbl  = mkLabel("팜: 대기중",    294)
-local macroStatLbl = mkLabel("매크로: 대기중", 276)
+mkSection("── 상태 ──", 376)
+local farmStatLbl  = mkStatLabel("팜: 대기중",    394)
+local macroStatLbl = mkStatLabel("매크로: 대기중", 412)
+mkStatLabel("AFK: ON  |  매크로: AUTO", 430).TextColor3 = Color3.fromRGB(0,200,100)
 
 RunService.Heartbeat:Connect(function()
-    farmStatLbl.Text  = "팜: " .. farmStatus
+    farmStatLbl.Text  = "팜: "    .. farmStatus
     macroStatLbl.Text = "매크로: " .. macroStatus
 end)
 
