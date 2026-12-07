@@ -1,5 +1,5 @@
--- UNTITLED RPG HUB — 오토팜 + 매크로 방지
--- Solara Execute
+-- UNTITLED RPG HUB
+-- Solara Execute | INSERT = 메뉴
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -39,60 +39,40 @@ local function findInputLabel()
     return nil
 end
 
-local function findTextBox()
-    for _, obj in ipairs(gui:GetDescendants()) do
-        if obj:IsA("TextBox") then
-            return obj
-        end
-    end
-    return nil
-end
-
 local function solveAntiMacro()
     if solving then return end
     local label = findInputLabel()
     if not label then return end
-
     local numStr = string.match(label.Text, "(%d%d%d%d)")
     if not numStr then return end
 
-    local tb = findTextBox()
-    if not tb then
-        print("[macro] TextBox 없음")
-        return
+    local tb = nil
+    for _, obj in ipairs(gui:GetDescendants()) do
+        if obj:IsA("TextBox") then tb = obj break end
     end
+    if not tb then return end
 
     solving = true
     macroStatus = "풀이중: " .. numStr
     print("[macro] 감지: " .. numStr)
-
     task.wait(0.3)
 
-    -- TextBox 클릭해서 포커스
     pcall(function()
         local pos = tb.AbsolutePosition + tb.AbsoluteSize / 2
         VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
         task.wait(0.1)
         VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
     end)
-    task.wait(0.2)
-
-    -- 포커스 잡기
+    task.wait(0.15)
     pcall(function() tb:CaptureFocus() end)
     task.wait(0.1)
-
-    -- 텍스트 직접 입력
     pcall(function() tb.Text = numStr end)
     task.wait(0.1)
-
-    -- 엔터로 확인
     pcall(function()
         VIM:SendKeyEvent(true, Enum.KeyCode.Return, false, game)
         task.wait(0.05)
         VIM:SendKeyEvent(false, Enum.KeyCode.Return, false, game)
     end)
-
-    -- ReleaseFocus
     pcall(function() tb:ReleaseFocus(true) end)
 
     macroStatus = "완료: " .. numStr
@@ -108,7 +88,6 @@ task.spawn(function()
         pcall(solveAntiMacro)
     end
 end)
-
 gui.DescendantAdded:Connect(function()
     task.wait(0.3)
     pcall(solveAntiMacro)
@@ -116,14 +95,38 @@ end)
 
 -- ── 오토팜 ───────────────────────────────────────────────────────────────────
 
-local farming = false
+local farming   = false
+local useE      = true
+local useR      = true
+local useT      = true
+local useClick  = true
 local farmStatus = "대기중"
+
+local SKILL_COOLDOWN = 0.5  -- 스킬간 딜레이
+
+local function pressKey(key)
+    pcall(function()
+        VIM:SendKeyEvent(true, key, false, game)
+        task.wait(0.05)
+        VIM:SendKeyEvent(false, key, false, game)
+    end)
+end
+
+local function leftClick()
+    local cam = workspace.CurrentCamera
+    local vp = cam.ViewportSize
+    pcall(function()
+        VIM:SendMouseButtonEvent(vp.X/2, vp.Y/2, 0, true, game, 1)
+        task.wait(0.05)
+        VIM:SendMouseButtonEvent(vp.X/2, vp.Y/2, 0, false, game, 1)
+    end)
+end
 
 local function findNearestMob()
     local char = lp.Character
-    if not char then return nil end
+    if not char then return nil, 0 end
     local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return nil end
+    if not hrp then return nil, 0 end
     local origin = hrp.Position
     local nearest, nearestDist = nil, math.huge
 
@@ -151,36 +154,9 @@ local function findNearestMob()
     return nearest, nearestDist
 end
 
-local function attack(mob)
-    local char = lp.Character
-    if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    local mobHRP = mob:FindFirstChild("HumanoidRootPart")
-    if not (hrp and mobHRP) then return end
-
-    hrp.CFrame = mobHRP.CFrame * CFrame.new(0, 0, 3.5)
-    task.wait(0.05)
-
-    local rs = game:GetService("ReplicatedStorage")
-    for _, n in ipairs({"Attack","Hit","Damage","Combat","AttackRemote","DealDamage","Strike"}) do
-        local r = rs:FindFirstChild(n, true)
-        if r and r:IsA("RemoteEvent") then pcall(function() r:FireServer(mob) end) end
-    end
-
-    local cd = mob:FindFirstChildOfClass("ClickDetector", true)
-    if cd then pcall(function() fireClickDetector(cd) end) end
-
-    local cam = workspace.CurrentCamera
-    local vp = cam.ViewportSize
-    pcall(function()
-        VIM:SendMouseButtonEvent(vp.X/2, vp.Y/2, 0, true, game, 1)
-        task.wait(0.05)
-        VIM:SendMouseButtonEvent(vp.X/2, vp.Y/2, 0, false, game, 1)
-    end)
-end
-
 local function farmLoop()
     while farming do
+        -- 매크로 방지 팝업 뜨면 대기
         if findInputLabel() then
             farmStatus = "매크로 방지 처리중..."
             task.wait(1)
@@ -204,9 +180,25 @@ local function farmLoop()
             continue
         end
 
+        -- 몹 옆으로 텔레포트
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local mobHRP = mob:FindFirstChild("HumanoidRootPart")
+        if hrp and mobHRP then
+            if dist > 6 then
+                hrp.CFrame = mobHRP.CFrame * CFrame.new(0, 0, 4)
+                task.wait(0.1)
+            end
+        end
+
         farmStatus = string.format("파밍: %s [%.0f]", mob.Name, dist)
-        attack(mob)
-        task.wait(0.3)
+
+        -- 공격
+        if useClick then leftClick() task.wait(SKILL_COOLDOWN) end
+        if useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_COOLDOWN) end
+        if useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_COOLDOWN) end
+        if useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_COOLDOWN) end
+
+        task.wait(0.1)
     end
     farmStatus = "정지됨"
 end
@@ -220,7 +212,7 @@ sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = gethui and gethui() or game.CoreGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 230, 0, 200)
+main.Size = UDim2.new(0, 230, 0, 310)
 main.Position = UDim2.new(0, 80, 0, 80)
 main.BackgroundColor3 = Color3.fromRGB(18,18,24)
 main.BorderSizePixel = 0
@@ -229,6 +221,7 @@ main.Draggable = true
 main.Parent = sg
 Instance.new("UICorner", main).CornerRadius = UDim.new(0,8)
 
+-- 타이틀
 local titleBar = Instance.new("Frame")
 titleBar.Size = UDim2.new(1,0,0,32)
 titleBar.BackgroundColor3 = Color3.fromRGB(30,30,42)
@@ -247,37 +240,64 @@ titleLbl.Font = Enum.Font.GothamBold
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Parent = titleBar
 
-local farmBtn = Instance.new("TextButton")
-farmBtn.Size = UDim2.new(1,-20,0,36)
-farmBtn.Position = UDim2.new(0,10,0,42)
-farmBtn.BackgroundColor3 = Color3.fromRGB(50,50,70)
-farmBtn.Text = "오토팜: OFF"
-farmBtn.TextColor3 = Color3.fromRGB(200,200,200)
-farmBtn.TextSize = 13
-farmBtn.Font = Enum.Font.GothamSemibold
-farmBtn.BorderSizePixel = 0
-farmBtn.Parent = main
-Instance.new("UICorner", farmBtn).CornerRadius = UDim.new(0,6)
+-- 토글 생성 함수
+local function mkToggle(labelText, yPos, initState, callback)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1,-20,0,34)
+    row.Position = UDim2.new(0,10,0,yPos)
+    row.BackgroundColor3 = Color3.fromRGB(28,28,38)
+    row.BorderSizePixel = 0
+    row.Parent = main
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0,6)
 
-farmBtn.MouseButton1Click:Connect(function()
-    farming = not farming
-    if farming then
-        farmBtn.BackgroundColor3 = Color3.fromRGB(90,60,200)
-        farmBtn.Text = "오토팜: ON"
-        task.spawn(farmLoop)
-    else
-        farmBtn.BackgroundColor3 = Color3.fromRGB(50,50,70)
-        farmBtn.Text = "오토팜: OFF"
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1,-50,1,0)
+    lbl.Position = UDim2.new(0,10,0,0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = labelText
+    lbl.TextColor3 = Color3.fromRGB(210,210,210)
+    lbl.TextSize = 12
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0,38,0,22)
+    btn.Position = UDim2.new(1,-46,0.5,-11)
+    btn.BorderSizePixel = 0
+    btn.Text = ""
+    btn.Parent = row
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(1,0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0,16,0,16)
+    knob.BackgroundColor3 = Color3.fromRGB(255,255,255)
+    knob.BorderSizePixel = 0
+    knob.Parent = btn
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1,0)
+
+    local state = initState
+    local function refresh()
+        btn.BackgroundColor3 = state and Color3.fromRGB(90,60,200) or Color3.fromRGB(55,55,70)
+        knob.Position = state and UDim2.new(1,-19,0.5,-8) or UDim2.new(0,3,0.5,-8)
     end
-end)
+    refresh()
+
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        refresh()
+        callback(state)
+    end)
+    return btn
+end
 
 local function mkLabel(text, yPos, color)
     local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1,-20,0,22)
+    l.Size = UDim2.new(1,-20,0,20)
     l.Position = UDim2.new(0,10,0,yPos)
     l.BackgroundTransparency = 1
     l.Text = text
-    l.TextColor3 = color or Color3.fromRGB(180,180,180)
+    l.TextColor3 = color or Color3.fromRGB(160,160,160)
     l.TextSize = 11
     l.Font = Enum.Font.Gotham
     l.TextXAlignment = Enum.TextXAlignment.Left
@@ -285,13 +305,46 @@ local function mkLabel(text, yPos, color)
     return l
 end
 
-mkLabel("AFK 방지: ON  |  매크로: AUTO", 88, Color3.fromRGB(0,200,100))
-local farmLbl  = mkLabel("팜 상태: 대기중", 114)
-local macroLbl = mkLabel("매크로: 대기중", 138)
+local function mkSectionLabel(text, yPos)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1,-20,0,18)
+    l.Position = UDim2.new(0,10,0,yPos)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(120,100,220)
+    l.TextSize = 11
+    l.Font = Enum.Font.GothamBold
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = main
+    return l
+end
+
+-- 오토팜 토글
+mkSectionLabel("── 오토팜 ──", 40)
+mkToggle("오토팜 ON/OFF", 60, false, function(v)
+    farming = v
+    if v then task.spawn(farmLoop) end
+end)
+
+-- 스킬 토글
+mkSectionLabel("── 스킬 ──", 102)
+mkToggle("좌클릭 (기본공격)", 120, true,  function(v) useClick = v end)
+mkToggle("E 스킬",            158, true,  function(v) useE = v end)
+mkToggle("R 스킬",            196, true,  function(v) useR = v end)
+mkToggle("T 스킬",            234, true,  function(v) useT = v end)
+
+-- 상태
+mkSectionLabel("── 상태 ──", 276)
+local farmLbl  = mkLabel("팜: 대기중", 294)
+local macroLbl = mkLabel("매크로: 대기중", 274)
+
+mkLabel("AFK 방지: ON  |  매크로: AUTO", 276, Color3.fromRGB(0,200,100))
+local farmStatLbl  = mkLabel("팜: 대기중",    294)
+local macroStatLbl = mkLabel("매크로: 대기중", 276)
 
 RunService.Heartbeat:Connect(function()
-    farmLbl.Text  = "팜 상태: " .. farmStatus
-    macroLbl.Text = "매크로: " .. macroStatus
+    farmStatLbl.Text  = "팜: " .. farmStatus
+    macroStatLbl.Text = "매크로: " .. macroStatus
 end)
 
 UIS.InputBegan:Connect(function(i,g)
