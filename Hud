@@ -1,98 +1,311 @@
+-- UNTITLED RPG HUB — 오토팜 + 매크로 방지 자동 해결
+-- Solara Execute
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
-local cam = workspace.CurrentCamera
+local VIM = game:GetService("VirtualInputManager")
 local lp = Players.LocalPlayer
+local gui = lp.PlayerGui
 
--- ESP
-local tags = {}
-local function removeTag(p)
-    if tags[p] then
-        for _, d in pairs(tags[p]) do pcall(function() d.Visible=false d:Remove() end) end
-        tags[p] = nil
+-- ── AFK 방지 ─────────────────────────────────────────────────────────────────
+
+local afkTimer = 0
+RunService.Heartbeat:Connect(function(dt)
+    afkTimer = afkTimer + dt
+    if afkTimer >= 55 then
+        afkTimer = 0
+        pcall(function()
+            VIM:SendKeyEvent(true, Enum.KeyCode.W, false, game)
+            task.wait(0.05)
+            VIM:SendKeyEvent(false, Enum.KeyCode.W, false, game)
+        end)
     end
-end
+end)
 
-RunService.RenderStepped:Connect(function()
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p == lp then continue end
-        local char = p.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        local head = char and char:FindFirstChild("Head")
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not (root and head and hum) or hum.Health <= 0 then removeTag(p) continue end
-        local dist = (cam.CFrame.Position - root.Position).Magnitude
-        if dist > 800 then removeTag(p) continue end
+-- ── 매크로 방지 자동 해결 ─────────────────────────────────────────────────────
 
-        local t1, d1, s1 = cam:WorldToViewportPoint(head.Position + Vector3.new(0,0.7,0))
-        local t2, d2, s2 = cam:WorldToViewportPoint(root.Position - Vector3.new(0,2.5,0))
-        if not (s1 and s2 and d1 > 0) then removeTag(p) continue end
+local macroStatus = "대기중"
 
-        local top = Vector2.new(t1.X, t1.Y)
-        local bot = Vector2.new(t2.X, t2.Y)
-        local h = math.abs(top.Y - bot.Y)
-        if h < 5 then removeTag(p) continue end
-        local w = h * 0.5
-        local x = top.X - w/2
-
-        if not tags[p] then
-            local function D(t, pr)
-                local ok, obj = pcall(Drawing.new, t)
-                if not ok then return nil end
-                for k,v in pairs(pr) do pcall(function() obj[k]=v end) end
+local function findInputLabel()
+    for _, obj in ipairs(gui:GetDescendants()) do
+        if obj:IsA("TextLabel") and obj.Name == "Input" then
+            if string.find(obj.Text, "입력해주세요") then
                 return obj
             end
-            tags[p] = {
-                box  = D("Square", {Filled=false, Thickness=1.5, Color=Color3.fromRGB(255,50,50)}),
-                name = D("Text",   {Size=14, Center=true, Outline=true, Color=Color3.fromRGB(255,255,255)}),
-                dist = D("Text",   {Size=12, Center=true, Outline=true, Color=Color3.fromRGB(180,180,180)}),
-                hpbg = D("Square", {Filled=true, Color=Color3.fromRGB(20,20,20)}),
-                hp   = D("Square", {Filled=true, Color=Color3.fromRGB(0,220,60)}),
-            }
         end
-
-        local t = tags[p]
-        if not t or not t.box then continue end
-        local hpPct = math.clamp(hum.Health/hum.MaxHealth, 0, 1)
-        local barH = math.max(1, h*hpPct)
-
-        t.box.Size=Vector2.new(w,h) t.box.Position=Vector2.new(x,top.Y) t.box.Visible=true
-        t.name.Text=p.DisplayName t.name.Position=Vector2.new(top.X,top.Y-17) t.name.Visible=true
-        t.dist.Text=string.format("[%.0f]",dist) t.dist.Position=Vector2.new(top.X,bot.Y+2) t.dist.Visible=true
-        t.hpbg.Size=Vector2.new(4,h) t.hpbg.Position=Vector2.new(x-6,top.Y) t.hpbg.Visible=true
-        t.hp.Size=Vector2.new(4,barH) t.hp.Position=Vector2.new(x-6,top.Y+(h-barH))
-        t.hp.Color=Color3.fromRGB(math.floor((1-hpPct)*255),math.floor(hpPct*220),50) t.hp.Visible=true
     end
-end)
-
--- 에임봇 Q
-local function getTarget()
-    local best, bestD = nil, math.huge
-    local fovPx = (cam.ViewportSize.X/(2*math.tan(math.rad(cam.FieldOfView/2))))*math.tan(math.rad(150/2))
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p == lp then continue end
-        local char = p.Character
-        local head = char and char:FindFirstChild("Head")
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not (head and hum) or hum.Health <= 0 then continue end
-        local vp, depth, on = cam:WorldToViewportPoint(head.Position)
-        if not on or depth <= 0 then continue end
-        local d = (Vector2.new(vp.X,vp.Y) - cam.ViewportSize/2).Magnitude
-        if d < fovPx and d < bestD then best=head bestD=d end
-    end
-    return best
+    return nil
 end
 
-local holding = false
-UIS.InputBegan:Connect(function(i,g) if not g and i.KeyCode==Enum.KeyCode.Q then holding=true end end)
-UIS.InputEnded:Connect(function(i) if i.KeyCode==Enum.KeyCode.Q then holding=false end end)
+local function findButton(guiRoot, digit)
+    for _, obj in ipairs(guiRoot:GetDescendants()) do
+        if obj:IsA("TextButton") and obj.Name == digit and obj.Text == digit then
+            return obj
+        end
+    end
+    return nil
+end
 
-RunService.Heartbeat:Connect(function()
-    if not holding then return end
-    local t = getTarget()
-    if not t then return end
-    cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, t.Position), 0.25)
+local function clickBtn(btn)
+    pcall(function() firebutton(btn) end)
+    task.wait(0.05)
+    pcall(function()
+        local pos = btn.AbsolutePosition + btn.AbsoluteSize / 2
+        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
+        task.wait(0.05)
+        VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
+    end)
+end
+
+local solving = false
+
+local function solveAntiMacro()
+    if solving then return end
+    local label = findInputLabel()
+    if not label then return end
+
+    local numStr = string.match(label.Text, "(%d%d%d%d)")
+    if not numStr then return end
+
+    solving = true
+    macroStatus = "풀이중: " .. numStr
+    print("[macro] 감지: " .. numStr)
+
+    -- 루트 GUI 찾기
+    local root = label
+    while root and not root:IsA("ScreenGui") do
+        root = root.Parent
+    end
+    if not root then solving = false return end
+
+    task.wait(0.3)
+
+    for i = 1, #numStr do
+        local digit = string.sub(numStr, i, i)
+        local btn = findButton(root, digit)
+        if btn then
+            clickBtn(btn)
+            print("[macro] 클릭: " .. digit)
+            task.wait(0.3)
+        else
+            print("[macro] 버튼 없음: " .. digit)
+        end
+    end
+
+    macroStatus = "완료: " .. numStr
+    print("[macro] 완료")
+    task.wait(2)
+    macroStatus = "대기중"
+    solving = false
+end
+
+-- 감시 루프
+task.spawn(function()
+    while true do
+        task.wait(0.8)
+        pcall(solveAntiMacro)
+    end
 end)
 
-Players.PlayerRemoving:Connect(removeTag)
-print("[rivals] ESP on | Q = aimbot")
+gui.DescendantAdded:Connect(function()
+    task.wait(0.3)
+    pcall(solveAntiMacro)
+end)
+
+-- ── 오토팜 ───────────────────────────────────────────────────────────────────
+
+local farming = false
+local farmStatus = "대기중"
+
+local function getChar()
+    return lp.Character
+end
+
+local function findNearestMob()
+    local char = getChar()
+    if not char then return nil end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    local origin = hrp.Position
+    local nearest, nearestDist = nil, math.huge
+
+    local searchRoot = workspace
+    for _, fname in ipairs({"Mobs","Enemies","NPCs","Monsters","Enemy","Mob"}) do
+        local f = workspace:FindFirstChild(fname)
+        if f then searchRoot = f break end
+    end
+
+    local list = searchRoot == workspace
+        and workspace:GetChildren()
+        or searchRoot:GetChildren()
+
+    for _, obj in ipairs(list) do
+        if not obj:IsA("Model") or obj == char then continue end
+        local mobHum = obj:FindFirstChildOfClass("Humanoid")
+        local mobHRP = obj:FindFirstChild("HumanoidRootPart")
+        if not (mobHum and mobHRP) then continue end
+        if mobHum.Health <= 0 then continue end
+        local isPlayer = false
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Character == obj then isPlayer = true break end
+        end
+        if isPlayer then continue end
+        local d = (origin - mobHRP.Position).Magnitude
+        if d < nearestDist then nearest = obj; nearestDist = d end
+    end
+    return nearest, nearestDist
+end
+
+local function attack(mob)
+    local char = getChar()
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local mobHRP = mob:FindFirstChild("HumanoidRootPart")
+    if not (hrp and mobHRP) then return end
+
+    hrp.CFrame = mobHRP.CFrame * CFrame.new(0, 0, 3.5)
+    task.wait(0.05)
+
+    local rs = game:GetService("ReplicatedStorage")
+    for _, n in ipairs({"Attack","Hit","Damage","Combat","AttackRemote","DealDamage","Strike"}) do
+        local r = rs:FindFirstChild(n, true)
+        if r and r:IsA("RemoteEvent") then pcall(function() r:FireServer(mob) end) end
+    end
+
+    local cd = mob:FindFirstChildOfClass("ClickDetector", true)
+    if cd then pcall(function() fireClickDetector(cd) end) end
+
+    local cam = workspace.CurrentCamera
+    local vp = cam.ViewportSize
+    pcall(function()
+        VIM:SendMouseButtonEvent(vp.X/2, vp.Y/2, 0, true, game, 1)
+        task.wait(0.05)
+        VIM:SendMouseButtonEvent(vp.X/2, vp.Y/2, 0, false, game, 1)
+    end)
+end
+
+local function farmLoop()
+    while farming do
+        -- 매크로 방지 팝업 뜨면 대기
+        if findInputLabel() then
+            farmStatus = "매크로 방지 처리중..."
+            task.wait(1)
+            continue
+        end
+
+        local char = getChar()
+        if not char then task.wait(1) continue end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum then task.wait(1) continue end
+        if hum.Health <= 0 then
+            farmStatus = "사망 대기중"
+            task.wait(3)
+            continue
+        end
+
+        local mob, dist = findNearestMob()
+        if not mob then
+            farmStatus = "몹 없음"
+            task.wait(1)
+            continue
+        end
+
+        farmStatus = string.format("파밍: %s [%.0f]", mob.Name, dist)
+        attack(mob)
+        task.wait(0.3)
+    end
+    farmStatus = "정지됨"
+end
+
+-- ── GUI ──────────────────────────────────────────────────────────────────────
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "RPGHub"
+sg.ResetOnSpawn = false
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = gethui and gethui() or game.CoreGui
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 230, 0, 200)
+main.Position = UDim2.new(0, 80, 0, 80)
+main.BackgroundColor3 = Color3.fromRGB(18,18,24)
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+main.Parent = sg
+Instance.new("UICorner", main).CornerRadius = UDim.new(0,8)
+
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1,0,0,32)
+titleBar.BackgroundColor3 = Color3.fromRGB(30,30,42)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = main
+Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0,8)
+
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Size = UDim2.new(1,-10,1,0)
+titleLbl.Position = UDim2.new(0,10,0,0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = "RPG Hub"
+titleLbl.TextColor3 = Color3.fromRGB(255,255,255)
+titleLbl.TextSize = 14
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = titleBar
+
+local farmBtn = Instance.new("TextButton")
+farmBtn.Size = UDim2.new(1,-20,0,36)
+farmBtn.Position = UDim2.new(0,10,0,42)
+farmBtn.BackgroundColor3 = Color3.fromRGB(50,50,70)
+farmBtn.Text = "오토팜: OFF"
+farmBtn.TextColor3 = Color3.fromRGB(200,200,200)
+farmBtn.TextSize = 13
+farmBtn.Font = Enum.Font.GothamSemibold
+farmBtn.BorderSizePixel = 0
+farmBtn.Parent = main
+Instance.new("UICorner", farmBtn).CornerRadius = UDim.new(0,6)
+
+farmBtn.MouseButton1Click:Connect(function()
+    farming = not farming
+    if farming then
+        farmBtn.BackgroundColor3 = Color3.fromRGB(90,60,200)
+        farmBtn.Text = "오토팜: ON"
+        task.spawn(farmLoop)
+    else
+        farmBtn.BackgroundColor3 = Color3.fromRGB(50,50,70)
+        farmBtn.Text = "오토팜: OFF"
+    end
+end)
+
+local function mkLabel(text, yPos)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1,-20,0,22)
+    l.Position = UDim2.new(0,10,0,yPos)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(180,180,180)
+    l.TextSize = 11
+    l.Font = Enum.Font.Gotham
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = main
+    return l
+end
+
+local afkLbl    = mkLabel("AFK 방지: ON  |  매크로: AUTO", 88)
+afkLbl.TextColor3 = Color3.fromRGB(0,200,100)
+local farmLbl   = mkLabel("팜 상태: 대기중", 114)
+local macroLbl  = mkLabel("매크로: 대기중", 138)
+
+RunService.Heartbeat:Connect(function()
+    farmLbl.Text  = "팜 상태: " .. farmStatus
+    macroLbl.Text = "매크로: " .. macroStatus
+end)
+
+UIS.InputBegan:Connect(function(i,g)
+    if not g and i.KeyCode == Enum.KeyCode.Insert then
+        main.Visible = not main.Visible
+    end
+end)
+
+print("[RPG Hub] loaded | INSERT = 메뉴 | 오토팜 버튼으로 시작")
