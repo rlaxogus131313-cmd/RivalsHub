@@ -164,19 +164,16 @@ local function moveToMob(mob)
     if not (hrp and hum and mobHRP) then return end
 
     local offset = (DIR_OFFSET[CFG.tpDir] or Vector3.new(0,0,-1)) * CFG.tpDist
-    local target = mobHRP.CFrame * CFrame.new(offset)
-    local targetPos = target.Position
+    -- 텔레포트 위치 계산에 HumanoidRootPart의 방향을 고려하도록 수정
+    local targetCFrame = mobHRP.CFrame * CFrame.new(offset)
+    local targetPos = targetCFrame.Position
 
     local dist = (hrp.Position - targetPos).Magnitude
 
     if dist > 3 then
         -- 텔레포트 시도
         local ok = pcall(function()
-            hrp.CFrame = CFrame.new(targetPos) *
-                CFrame.Angles(0, math.atan2(
-                    -(targetPos.X - mobHRP.Position.X),
-                    -(targetPos.Z - mobHRP.Position.Z)
-                ), 0)
+            hrp.CFrame = targetCFrame * CFrame.Angles(0, math.atan2(-(targetPos.X - mobHRP.Position.X), -(targetPos.Z - mobHRP.Position.Z)), 0) -- 방향 고려
         end)
         -- 텔레포트 막혔으면 MoveTo로 이동
         if not ok or (hrp.Position - targetPos).Magnitude > 5 then
@@ -265,7 +262,7 @@ titleLbl.Font = Enum.Font.GothamBold
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Parent = titleBar
 
--- X 닫기 버튼
+-- X 닫기 버튼 - 여기 수정!
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0,24,0,24)
 closeBtn.Position = UDim2.new(1,-30,0.5,-12)
@@ -278,7 +275,7 @@ closeBtn.BorderSizePixel = 0
 closeBtn.Parent = titleBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0,5)
 closeBtn.MouseButton1Click:Connect(function()
-    main.Visible = false
+    main.Visible = false -- GUI 숨김
 end)
 
 -- 헬퍼 함수들
