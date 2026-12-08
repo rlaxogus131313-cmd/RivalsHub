@@ -8,6 +8,8 @@ local VIM = game:GetService("VirtualInputManager")
 local lp = Players.LocalPlayer
 local gui = lp.PlayerGui
 
+-- ── AFK 방지 ─────────────────────────────────────────────────────────────────
+
 local afkTimer = 0
 RunService.Heartbeat:Connect(function(dt)
     afkTimer = afkTimer + dt
@@ -20,6 +22,8 @@ RunService.Heartbeat:Connect(function(dt)
         end)
     end
 end)
+
+-- ── 매크로 방지 ───────────────────────────────────────────────────────────────
 
 local macroStatus = "대기중"
 local solving = false
@@ -77,48 +81,40 @@ gui.DescendantAdded:Connect(function()
     task.wait(0.3) pcall(solveAntiMacro)
 end)
 
-local CFG = {
-    farming     = false,
-    useClick    = true,
-    useE        = true,
-    useR        = true,
-    useT        = true,
-    attackRange = 10,
-    yOffset     = 5,
-}
+-- ── 위치 고정 ─────────────────────────────────────────────────────────────────
 
-local SKILL_CD   = 0.4
-local farmStatus = "대기중"
-local pinnedMob  = nil
-local pinnedName = nil
-local pickMode   = false
-local targetLbl  = nil
-local lockedPos  = nil
 local lockedCF   = nil
 local lockActive = false
 
-local function applyLock()
+RunService.Heartbeat:Connect(function()
     if not lockActive or not lockedCF then return end
     local char = lp.Character
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    -- 2 스터드 이상 벗어날 때만 보정 — 미세 떨림 방지
     if (hrp.Position - lockedCF.Position).Magnitude > 2 then
         pcall(function() hrp.CFrame = lockedCF end)
     end
-end
-RunService.Stepped:Connect(applyLock)
-RunService.Heartbeat:Connect(applyLock)
-RunService.RenderStepped:Connect(applyLock)
+end)
 
 lp.CharacterAdded:Connect(function(char)
     lockActive = false
     lockedCF   = nil
-    lockedPos  = nil
-    char:WaitForChild("HumanoidRootPart", 5)
-    task.wait(1)
 end)
+
+-- ── 스킬 ─────────────────────────────────────────────────────────────────────
+
+local CFG = {
+    autoSkill   = false,
+    useClick    = true,
+    useE        = true,
+    useR        = true,
+    useT        = true,
+}
+
+local SKILL_CD   = 0.4
+local farmStatus = "대기중"
+local macroLbl   = nil
 
 local function pressKey(key)
     pcall(function()
@@ -137,181 +133,35 @@ local function leftClick()
     end)
 end
 
-local function mobAlive(mob)
-    if not mob or not mob.Parent then return false end
-    local hum = mob:FindFirstChildOfClass("Humanoid")
-    return hum and hum.Health > 0
-end
-
-local function refindPinned()
-    if not pinnedName then return nil end
-    local function search(root)
-        for _, obj in ipairs(root:GetChildren()) do
-            if obj:IsA("Model") and obj.Name == pinnedName and mobAlive(obj) then
-                local isPlayer = false
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p.Character == obj then isPlayer = true break end
-                end
-                if not isPlayer then return obj end
-            end
-        end
-        return nil
-    end
-    local found = search(workspace)
-    if found then return found end
-    for _, child in ipairs(workspace:GetChildren()) do
-        if child:IsA("Folder") or child:IsA("Model") then
-            local f = search(child)
-            if f then return f end
-        end
-    end
-    return nil
-end
-
-local function getHRP()
-    local char = lp.Character
-    return char and char:FindFirstChild("HumanoidRootPart")
-end
-
-local function findNearestMob()
-    local hrp = getHRP()
-    if not hrp then return nil, 0 end
-    local origin = hrp.Position
-    local nearest, nearestDist = nil, math.huge
-
-    local searchRoot = workspace
-    for _, fname in ipairs({"Mobs","Enemies","NPCs","Monsters","Enemy","Mob"}) do
-        local f = workspace:FindFirstChild(fname)
-        if f then searchRoot = f break end
-    end
-
-    local list = searchRoot == workspace
-        and workspace:GetChildren()
-        or  searchRoot:GetChildren()
-
-    for _, obj in ipairs(list) do
-        local char = lp.Character
-        if not obj:IsA("Model") or obj == char then continue end
-        if not mobAlive(obj) then continue end
-        local isPlayer = false
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Character == obj then isPlayer = true break end
-        end
-        if isPlayer then continue end
-        local mobHRP = obj:FindFirstChild("HumanoidRootPart")
-        if not mobHRP then continue end
-        local d = (origin - mobHRP.Position).Magnitude
-        if d < nearestDist then nearest = obj; nearestDist = d end
-    end
-    return nearest, nearestDist
-end
-
-local function getTarget()
-    if pinnedName then
-        if mobAlive(pinnedMob) then
-            local hrp = getHRP()
-            local mobHRP = pinnedMob:FindFirstChild("HumanoidRootPart")
-            local dist = (hrp and mobHRP) and (hrp.Position - mobHRP.Position).Magnitude or 0
-            return pinnedMob, dist
-        end
-        local refound = refindPinned()
-        if refound then
-            pinnedMob = refound
-            if targetLbl then
-                targetLbl.Text = "타겟: " .. pinnedName .. " (재탐색)"
-                targetLbl.TextColor3 = Color3.fromRGB(100,220,100)
-            end
-            local hrp = getHRP()
-            local mobHRP = refound:FindFirstChild("HumanoidRootPart")
-            local dist = (hrp and mobHRP) and (hrp.Position - mobHRP.Position).Magnitude or 0
-            return refound, dist
-        end
-        if targetLbl then
-            targetLbl.Text = "타겟: " .. pinnedName .. " (리스폰 대기)"
-            targetLbl.TextColor3 = Color3.fromRGB(255,180,50)
-        end
-        return nil, 0
-    end
-    return findNearestMob()
-end
-
-local function getTargetCF(mob)
-    local mobHRP = mob:FindFirstChild("HumanoidRootPart")
-    if not mobHRP then return nil end
-    local abovePos = mobHRP.Position + Vector3.new(0, CFG.yOffset, 0)
-    return CFrame.lookAt(abovePos, mobHRP.Position)
-end
-
-local function farmLoop()
-    while CFG.farming do
+local function skillLoop()
+    while CFG.autoSkill do
         if findInputLabel() then
-            lockActive = false
             farmStatus = "매크로 방지 처리중..."
             task.wait(1)
             continue
         end
 
         local char = lp.Character
-        if not char then lockActive = false task.wait(1) continue end
+        if not char then task.wait(1) continue end
         local hum = char:FindFirstChildOfClass("Humanoid")
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if not (hum and hrp) then lockActive = false task.wait(1) continue end
-        if hum.Health <= 0 then
-            lockActive = false
+        if not hum or hum.Health <= 0 then
             farmStatus = "사망 대기중"
             task.wait(1)
             continue
         end
 
-        local mob, dist = getTarget()
-        if not mob then
-            lockActive = false
-            farmStatus = pinnedName and (pinnedName .. " 리스폰 대기...") or "몹 없음"
-            task.wait(1)
-            continue
-        end
-
-        local label = pinnedName and ("고정: " .. pinnedName) or mob.Name
-        local targetCF = getTargetCF(mob)
-        if not targetCF then continue end
-
-        local curDist = (hrp.Position - targetCF.Position).Magnitude
-
-        if curDist > CFG.attackRange then
-            farmStatus = string.format("이동: %s [%.0f]", label, curDist)
-            lockActive = false
-            pcall(function() hrp.CFrame = targetCF end)
-            lockedCF   = targetCF
-            lockedPos  = targetCF.Position
-            lockActive = true
-            task.wait(0.5)
-        else
-            local newCF = getTargetCF(mob)
-            if newCF then
-                lockedCF   = newCF
-                lockedPos  = newCF.Position
-                lockActive = true
-                if (hrp.Position - newCF.Position).Magnitude > 2 then
-                    pcall(function() hrp.CFrame = newCF end)
-                end
-            end
-
-            farmStatus = string.format("파밍: %s [%.0f]", label, curDist)
-
-            if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
-            if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
-            if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
-            if CFG.useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_CD) end
-        end
+        farmStatus = "스킬 사용중"
+        if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
+        if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
+        if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
+        if CFG.useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_CD) end
 
         task.wait(0.05)
     end
-
-    lockActive = false
-    lockedCF   = nil
-    lockedPos  = nil
     farmStatus = "정지됨"
 end
+
+-- ── GUI ──────────────────────────────────────────────────────────────────────
 
 local sg = Instance.new("ScreenGui")
 sg.Name = "RPGHub"
@@ -320,7 +170,7 @@ sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = gethui and gethui() or game.CoreGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 240, 0, 510)
+main.Size = UDim2.new(0, 240, 0, 460)
 main.Position = UDim2.new(0, 80, 0, 60)
 main.BackgroundColor3 = Color3.fromRGB(18,18,24)
 main.BorderSizePixel = 0
@@ -420,65 +270,21 @@ local function mkToggle(text, yPos, init, cb)
     end)
 end
 
-local function mkSlider(text, yPos, min, max, val, cb)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1,-20,0,46)
-    row.Position = UDim2.new(0,10,0,yPos)
-    row.BackgroundColor3 = Color3.fromRGB(26,26,36)
-    row.BorderSizePixel = 0
-    row.Active = false
-    row.Parent = main
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0,6)
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1,-10,0,22)
-    lbl.Position = UDim2.new(0,10,0,2)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text .. ": " .. val
-    lbl.TextColor3 = Color3.fromRGB(210,210,210)
-    lbl.TextSize = 12
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = row
-
-    local track = Instance.new("Frame")
-    track.Size = UDim2.new(1,-20,0,6)
-    track.Position = UDim2.new(0,10,0,33)
-    track.BackgroundColor3 = Color3.fromRGB(50,50,65)
-    track.BorderSizePixel = 0
-    track.Active = true
-    track.Parent = row
-    Instance.new("UICorner", track).CornerRadius = UDim.new(1,0)
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((val-min)/(max-min),0,1,0)
-    fill.BackgroundColor3 = Color3.fromRGB(90,60,200)
-    fill.BorderSizePixel = 0
-    fill.Parent = track
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1,0)
-
-    local dragging = false
-    track.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true
-            main.Draggable = false
-        end
-    end)
-    UIS.InputEnded:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = false
-            main.Draggable = true
-        end
-    end)
-    UIS.InputChanged:Connect(function(i)
-        if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
-            local rel = math.clamp((i.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-            local v = math.floor(min + (max-min)*rel)
-            fill.Size = UDim2.new(rel,0,1,0)
-            lbl.Text = text .. ": " .. v
-            cb(v)
-        end
-    end)
+local function mkButton(text, yPos, color, cb)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1,-20,0,34)
+    btn.Position = UDim2.new(0,10,0,yPos)
+    btn.BackgroundColor3 = color
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255,255,255)
+    btn.TextSize = 13
+    btn.Font = Enum.Font.GothamSemibold
+    btn.BorderSizePixel = 0
+    btn.Active = true
+    btn.Parent = main
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0,6)
+    btn.MouseButton1Click:Connect(cb)
+    return btn
 end
 
 local function mkStatLbl(text, yPos, color)
@@ -488,130 +294,62 @@ local function mkStatLbl(text, yPos, color)
     l.BackgroundTransparency = 1
     l.Text = text
     l.TextColor3 = color or Color3.fromRGB(160,160,160)
+    l.Parent = main
     l.TextSize = 11
     l.Font = Enum.Font.Gotham
     l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Parent = main
     return l
 end
 
-local function mkTargetPicker(yPos)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1,-20,0,56)
-    row.Position = UDim2.new(0,10,0,yPos)
-    row.BackgroundColor3 = Color3.fromRGB(26,26,36)
-    row.BorderSizePixel = 0
-    row.Active = false
-    row.Parent = main
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0,6)
-
-    targetLbl = Instance.new("TextLabel")
-    targetLbl.Size = UDim2.new(1,-10,0,22)
-    targetLbl.Position = UDim2.new(0,10,0,2)
-    targetLbl.BackgroundTransparency = 1
-    targetLbl.Text = "타겟: 없음 (주변 자동)"
-    targetLbl.TextColor3 = Color3.fromRGB(180,180,180)
-    targetLbl.TextSize = 11
-    targetLbl.Font = Enum.Font.Gotham
-    targetLbl.TextXAlignment = Enum.TextXAlignment.Left
-    targetLbl.Parent = row
-
-    local pickBtn = Instance.new("TextButton")
-    pickBtn.Size = UDim2.new(0,90,0,22)
-    pickBtn.Position = UDim2.new(0,10,0,28)
-    pickBtn.BackgroundColor3 = Color3.fromRGB(60,120,60)
-    pickBtn.Text = "타겟 선택"
-    pickBtn.TextColor3 = Color3.fromRGB(255,255,255)
-    pickBtn.TextSize = 11
-    pickBtn.Font = Enum.Font.GothamSemibold
-    pickBtn.BorderSizePixel = 0
-    pickBtn.Parent = row
-    Instance.new("UICorner", pickBtn).CornerRadius = UDim.new(0,5)
-
-    local clearBtn = Instance.new("TextButton")
-    clearBtn.Size = UDim2.new(0,70,0,22)
-    clearBtn.Position = UDim2.new(0,106,0,28)
-    clearBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
-    clearBtn.Text = "초기화"
-    clearBtn.TextColor3 = Color3.fromRGB(255,255,255)
-    clearBtn.TextSize = 11
-    clearBtn.Font = Enum.Font.GothamSemibold
-    clearBtn.BorderSizePixel = 0
-    clearBtn.Parent = row
-    Instance.new("UICorner", clearBtn).CornerRadius = UDim.new(0,5)
-
-    pickBtn.MouseButton1Click:Connect(function()
-        targetLbl.Text = "타겟: 클릭해서 선택..."
-        targetLbl.TextColor3 = Color3.fromRGB(255,220,50)
-        pickMode = true
-        local conn
-        conn = UIS.InputBegan:Connect(function(input, gpe)
-            if gpe then return end
-            if input.UserInputType == Enum.UserInputType.MouseButton1 then
-                local mouse = lp:GetMouse()
-                local target = mouse.Target
-                if target then
-                    local model = target:FindFirstAncestorOfClass("Model")
-                    local isPlayer = false
-                    for _, p in ipairs(Players:GetPlayers()) do
-                        if p.Character == model then isPlayer = true break end
-                    end
-                    if model and not isPlayer and mobAlive(model) then
-                        pinnedMob  = model
-                        pinnedName = model.Name
-                        targetLbl.Text = "타겟: " .. model.Name
-                        targetLbl.TextColor3 = Color3.fromRGB(100,220,100)
-                    else
-                        targetLbl.Text = "타겟: 선택 실패"
-                        targetLbl.TextColor3 = Color3.fromRGB(220,100,100)
-                    end
-                end
-                conn:Disconnect()
-                pickMode = false
-            end
-        end)
-    end)
-
-    clearBtn.MouseButton1Click:Connect(function()
-        pinnedMob  = nil
-        pinnedName = nil
-        targetLbl.Text = "타겟: 없음 (주변 자동)"
-        targetLbl.TextColor3 = Color3.fromRGB(180,180,180)
-    end)
-end
-
-mkSection("── 오토팜 ──", 40)
-mkToggle("오토팜", 58, false, function(v)
-    CFG.farming = v
-    if not v then
+-- 위치 고정 버튼
+mkSection("── 위치 고정 ──", 40)
+local lockStatusLbl = mkStatLbl("고정: 꺼짐", 58, Color3.fromRGB(180,180,180))
+local lockBtn = mkButton("위치 고정 ON", 78, Color3.fromRGB(50,120,50), function() end)
+lockBtn.MouseButton1Click:Connect(function()
+    if lockActive then
+        -- 해제
         lockActive = false
         lockedCF   = nil
-        lockedPos  = nil
+        lockBtn.Text = "위치 고정 ON"
+        lockBtn.BackgroundColor3 = Color3.fromRGB(50,120,50)
+        lockStatusLbl.Text = "고정: 꺼짐"
+        lockStatusLbl.TextColor3 = Color3.fromRGB(180,180,180)
     else
-        task.spawn(farmLoop)
+        -- 현재 위치 고정
+        local char = lp.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            lockedCF   = hrp.CFrame
+            lockActive = true
+            lockBtn.Text = "위치 고정 OFF"
+            lockBtn.BackgroundColor3 = Color3.fromRGB(180,50,50)
+            lockStatusLbl.Text = string.format("고정: %.1f, %.1f, %.1f",
+                hrp.Position.X, hrp.Position.Y, hrp.Position.Z)
+            lockStatusLbl.TextColor3 = Color3.fromRGB(100,220,100)
+        end
     end
 end)
 
-mkSection("── 타겟 ──", 98)
-mkTargetPicker(116)
+-- 자동 스킬
+mkSection("── 자동 스킬 ──", 122)
+mkToggle("자동 스킬", 140, false, function(v)
+    CFG.autoSkill = v
+    if v then task.spawn(skillLoop) end
+end)
 
-mkSection("── 스킬 ──", 180)
+mkSection("── 스킬 선택 ──", 180)
 mkToggle("좌클릭 (기본공격)", 198, true,  function(v) CFG.useClick = v end)
 mkToggle("E 스킬",            234, true,  function(v) CFG.useE = v end)
 mkToggle("R 스킬",            270, true,  function(v) CFG.useR = v end)
 mkToggle("T 스킬",            306, true,  function(v) CFG.useT = v end)
 
-mkSection("── 위치 ──", 346)
-mkSlider("위 높이 (Y)", 364, 0, 20, CFG.yOffset,     function(v) CFG.yOffset = v end)
-mkSlider("공격 범위",   416, 2, 30, CFG.attackRange, function(v) CFG.attackRange = v end)
-
-mkSection("── 상태 ──", 468)
-local farmStatLbl  = mkStatLbl("팜: 대기중",    486)
-local macroStatLbl = mkStatLbl("매크로: 대기중", 504)
-mkStatLbl("AFK: ON  |  매크로: AUTO", 486, Color3.fromRGB(0,200,100))
+mkSection("── 상태 ──", 348)
+local farmStatLbl  = mkStatLbl("스킬: 대기중",   366)
+local macroStatLbl = mkStatLbl("매크로: 대기중", 384)
+mkStatLbl("AFK: ON  |  매크로: AUTO", 402, Color3.fromRGB(0,200,100))
 
 RunService.Heartbeat:Connect(function()
-    farmStatLbl.Text  = "팜: "    .. farmStatus
+    farmStatLbl.Text  = "스킬: "   .. farmStatus
     macroStatLbl.Text = "매크로: " .. macroStatus
 end)
 
