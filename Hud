@@ -8,8 +8,6 @@ local VIM = game:GetService("VirtualInputManager")
 local lp = Players.LocalPlayer
 local gui = lp.PlayerGui
 
--- ── AFK 방지 ─────────────────────────────────────────────────────────────────
-
 local afkTimer = 0
 RunService.Heartbeat:Connect(function(dt)
     afkTimer = afkTimer + dt
@@ -22,8 +20,6 @@ RunService.Heartbeat:Connect(function(dt)
         end)
     end
 end)
-
--- ── 매크로 방지 ───────────────────────────────────────────────────────────────
 
 local macroStatus = "대기중"
 local solving = false
@@ -80,8 +76,6 @@ end)
 gui.DescendantAdded:Connect(function()
     task.wait(0.3) pcall(solveAntiMacro)
 end)
-
--- ── 오토팜 ───────────────────────────────────────────────────────────────────
 
 local CFG = {
     farming     = false,
@@ -215,44 +209,41 @@ local function getTarget()
 end
 
 local function walkToMob(mob)
-    local char = lp.Character
-    if not char then return end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    local hrp = char:FindFirstChild("HumanoidRootPart")
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
-    if not (hum and hrp and mobHRP) then return end
+    if not mobHRP then return end
 
-    local dist = (hrp.Position - mobHRP.Position).Magnitude
-    if dist <= CFG.attackRange then return end
-
-    -- 몹 방향으로 MoveTo
-    hum:MoveTo(mobHRP.Position)
-
-    -- 도착하거나 몹 죽을 때까지 대기 (최대 8초)
     local waited = 0
-    while waited < 8 do
-        task.wait(0.1)
-        waited = waited + 0.1
+    while waited < 10 do
         if not CFG.farming then return end
         if findInputLabel() then return end
-        local char2 = lp.Character
-        if not char2 then return end
-        local hrp2 = char2:FindFirstChild("HumanoidRootPart")
+
+        -- 매 루프마다 캐릭터 새로 잡기 (리스폰 대응)
+        local char = lp.Character
+        if not char then task.wait(0.5) waited = waited + 0.5 continue end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if not (hum and hrp) then task.wait(0.5) waited = waited + 0.5 continue end
+        if hum.Health <= 0 then
+            -- 사망 — 리스폰 대기
+            task.wait(0.5)
+            waited = waited + 0.5
+            continue
+        end
+
         local mobHRP2 = mob:FindFirstChild("HumanoidRootPart")
-        if not (hrp2 and mobHRP2) then return end
+        if not mobHRP2 then return end
         if not mobAlive(mob) then return end
-        local hum2 = char2:FindFirstChildOfClass("Humanoid")
-        if hum2 and hum2.Health <= 0 then return end
-        local curDist = (hrp2.Position - mobHRP2.Position).Magnitude
+
+        local curDist = (hrp.Position - mobHRP2.Position).Magnitude
         if curDist <= CFG.attackRange then
-            -- 도착하면 즉시 MoveTo 취소해서 제자리 유지
-            hum2:MoveTo(hrp2.Position)
+            hum:MoveTo(hrp.Position)
             return
         end
-        -- 몹이 움직이면 목표 갱신
-        if waited % 1 < 0.15 then
-            hum2:MoveTo(mobHRP2.Position)
-        end
+
+        farmStatus = string.format("이동중: %.0f 스터드", curDist)
+        hum:MoveTo(mobHRP2.Position)
+        task.wait(0.2)
+        waited = waited + 0.2
     end
 end
 
@@ -271,7 +262,7 @@ local function farmLoop()
         if not (hum and hrp) then task.wait(1) continue end
         if hum.Health <= 0 then
             farmStatus = "사망 대기중"
-            task.wait(3)
+            task.wait(1)
             continue
         end
 
@@ -285,10 +276,8 @@ local function farmLoop()
         local label = pinnedName and ("고정: " .. pinnedName) or mob.Name
         farmStatus = string.format("이동: %s [%.0f]", label, dist)
 
-        -- 범위 밖이면 걸어서 이동
         walkToMob(mob)
 
-        -- 범위 안인지 재확인
         local char2 = lp.Character
         if not char2 then continue end
         local hrp2 = char2:FindFirstChild("HumanoidRootPart")
@@ -301,7 +290,6 @@ local function farmLoop()
 
         farmStatus = string.format("파밍: %s [%.0f]", label, curDist)
 
-        -- 스킬 연타
         if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
         if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
         if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
@@ -311,8 +299,6 @@ local function farmLoop()
     end
     farmStatus = "정지됨"
 end
-
--- ── GUI ──────────────────────────────────────────────────────────────────────
 
 local sg = Instance.new("ScreenGui")
 sg.Name = "RPGHub"
@@ -581,7 +567,6 @@ local function mkTargetPicker(yPos)
     end)
 end
 
--- 레이아웃
 mkSection("── 오토팜 ──", 40)
 mkToggle("오토팜", 58, false, function(v)
     CFG.farming = v
