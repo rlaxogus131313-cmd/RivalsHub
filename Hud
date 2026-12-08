@@ -84,6 +84,7 @@ local CFG = {
     useR        = true,
     useT        = true,
     attackRange = 6,
+    yOffset     = 5,   -- 몹 위 높이 (스터드)
 }
 
 local SKILL_CD   = 0.4
@@ -92,6 +93,33 @@ local pinnedMob  = nil
 local pinnedName = nil
 local pickMode   = false
 local targetLbl  = nil
+
+-- 위치 고정
+local lockedPos  = nil
+local lockActive = false
+
+local function applyLock()
+    if not lockActive or not lockedPos then return end
+    local char = lp.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if (hrp.Position - lockedPos).Magnitude > 1 then
+        pcall(function() hrp.CFrame = CFrame.new(lockedPos) end)
+    end
+end
+RunService.Stepped:Connect(applyLock)
+RunService.Heartbeat:Connect(applyLock)
+RunService.RenderStepped:Connect(applyLock)
+
+lp.CharacterAdded:Connect(function(char)
+    lockActive = false
+    lockedPos  = nil
+    local hrp = char:WaitForChild("HumanoidRootPart", 5)
+    if hrp and CFG.farming then
+        task.wait(1)
+    end
+end)
 
 local function pressKey(key)
     pcall(function()
@@ -208,59 +236,29 @@ local function getTarget()
     return findNearestMob()
 end
 
-local function walkToMob(mob)
+local function getTargetPos(mob)
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
-    if not mobHRP then return end
-
-    local waited = 0
-    while waited < 10 do
-        if not CFG.farming then return end
-        if findInputLabel() then return end
-
-        -- 매 루프마다 캐릭터 새로 잡기 (리스폰 대응)
-        local char = lp.Character
-        if not char then task.wait(0.5) waited = waited + 0.5 continue end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if not (hum and hrp) then task.wait(0.5) waited = waited + 0.5 continue end
-        if hum.Health <= 0 then
-            -- 사망 — 리스폰 대기
-            task.wait(0.5)
-            waited = waited + 0.5
-            continue
-        end
-
-        local mobHRP2 = mob:FindFirstChild("HumanoidRootPart")
-        if not mobHRP2 then return end
-        if not mobAlive(mob) then return end
-
-        local curDist = (hrp.Position - mobHRP2.Position).Magnitude
-        if curDist <= CFG.attackRange then
-            hum:MoveTo(hrp.Position)
-            return
-        end
-
-        farmStatus = string.format("이동중: %.0f 스터드", curDist)
-        hum:MoveTo(mobHRP2.Position)
-        task.wait(0.2)
-        waited = waited + 0.2
-    end
+    if not mobHRP then return nil end
+    -- 몹 위 Y오프셋 위치
+    return mobHRP.Position + Vector3.new(0, CFG.yOffset, 0)
 end
 
 local function farmLoop()
     while CFG.farming do
         if findInputLabel() then
+            lockActive = false
             farmStatus = "매크로 방지 처리중..."
             task.wait(1)
             continue
         end
 
         local char = lp.Character
-        if not char then task.wait(1) continue end
+        if not char then lockActive = false task.wait(1) continue end
         local hum = char:FindFirstChildOfClass("Humanoid")
         local hrp = char:FindFirstChild("HumanoidRootPart")
-        if not (hum and hrp) then task.wait(1) continue end
+        if not (hum and hrp) then lockActive = false task.wait(1) continue end
         if hum.Health <= 0 then
+            lockActive = false
             farmStatus = "사망 대기중"
             task.wait(1)
             continue
@@ -268,37 +266,54 @@ local function farmLoop()
 
         local mob, dist = getTarget()
         if not mob then
+            lockActive = false
             farmStatus = pinnedName and (pinnedName .. " 리스폰 대기...") or "몹 없음"
             task.wait(1)
             continue
         end
 
         local label = pinnedName and ("고정: " .. pinnedName) or mob.Name
-        farmStatus = string.format("이동: %s [%.0f]", label, dist)
+        local targetPos = getTargetPos(mob)
+        if not targetPos then continue end
 
-        walkToMob(mob)
+        local curDist = (hrp.Position - targetPos).Magnitude
 
-        local char2 = lp.Character
-        if not char2 then continue end
-        local hrp2 = char2:FindFirstChild("HumanoidRootPart")
-        local mobHRP = mob:FindFirstChild("HumanoidRootPart")
-        if not (hrp2 and mobHRP) then continue end
-        if not mobAlive(mob) then continue end
+        if curDist > CFG.attackRange then
+            -- 범위 밖: 텔포 + 고정
+            farmStatus = string.format("이동: %s [%.0f]", label, curDist)
+            lockActive = false
+            pcall(function() hrp.CFrame = CFrame.new(targetPos) end)
+            lockedPos  = targetPos
+            lockActive = true
+            task.wait(0.2)
+        else
+            -- 범위 안: 몹 따라다니며 위치 갱신
+            local newPos = getTargetPos(mob)
+            if newPos then
+                lockedPos  = newPos
+                lockActive = true
+                if (hrp.Position - newPos).Magnitude > 1 then
+                    pcall(function() hrp.CFrame = CFrame.new(newPos) end)
+                end
+            end
 
-        local curDist = (hrp2.Position - mobHRP.Position).Magnitude
-        if curDist > CFG.attackRange + 2 then continue end
+            farmStatus = string.format("파밍: %s [%.0f]", label, curDist)
 
-        farmStatus = string.format("파밍: %s [%.0f]", label, curDist)
-
-        if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
-        if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
-        if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
-        if CFG.useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_CD) end
+            if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
+            if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
+            if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
+            if CFG.useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_CD) end
+        end
 
         task.wait(0.05)
     end
+
+    lockActive = false
+    lockedPos  = nil
     farmStatus = "정지됨"
 end
+
+-- ── GUI ──────────────────────────────────────────────────────────────────────
 
 local sg = Instance.new("ScreenGui")
 sg.Name = "RPGHub"
@@ -307,7 +322,7 @@ sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = gethui and gethui() or game.CoreGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 240, 0, 460)
+main.Size = UDim2.new(0, 240, 0, 510)
 main.Position = UDim2.new(0, 80, 0, 60)
 main.BackgroundColor3 = Color3.fromRGB(18,18,24)
 main.BorderSizePixel = 0
@@ -570,7 +585,12 @@ end
 mkSection("── 오토팜 ──", 40)
 mkToggle("오토팜", 58, false, function(v)
     CFG.farming = v
-    if v then task.spawn(farmLoop) end
+    if not v then
+        lockActive = false
+        lockedPos  = nil
+    else
+        task.spawn(farmLoop)
+    end
 end)
 
 mkSection("── 타겟 ──", 98)
@@ -582,13 +602,14 @@ mkToggle("E 스킬",            234, true,  function(v) CFG.useE = v end)
 mkToggle("R 스킬",            270, true,  function(v) CFG.useR = v end)
 mkToggle("T 스킬",            306, true,  function(v) CFG.useT = v end)
 
-mkSection("── 범위 ──", 346)
-mkSlider("공격 범위 (스터드)", 364, 2, 30, CFG.attackRange, function(v) CFG.attackRange = v end)
+mkSection("── 위치 ──", 346)
+mkSlider("위 높이 (Y)", 364, 0, 20, CFG.yOffset, function(v) CFG.yOffset = v end)
+mkSlider("공격 범위",   416, 2, 30, CFG.attackRange, function(v) CFG.attackRange = v end)
 
-mkSection("── 상태 ──", 418)
-local farmStatLbl  = mkStatLbl("팜: 대기중",    436)
-local macroStatLbl = mkStatLbl("매크로: 대기중", 454)
-mkStatLbl("AFK: ON  |  매크로: AUTO", 438, Color3.fromRGB(0,200,100))
+mkSection("── 상태 ──", 468)
+local farmStatLbl  = mkStatLbl("팜: 대기중",    486)
+local macroStatLbl = mkStatLbl("매크로: 대기중", 504)
+mkStatLbl("AFK: ON  |  매크로: AUTO", 486, Color3.fromRGB(0,200,100))
 
 RunService.Heartbeat:Connect(function()
     farmStatLbl.Text  = "팜: "    .. farmStatus
