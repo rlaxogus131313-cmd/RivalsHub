@@ -8,8 +8,6 @@ local VIM = game:GetService("VirtualInputManager")
 local lp = Players.LocalPlayer
 local gui = lp.PlayerGui
 
--- ── AFK 방지 ─────────────────────────────────────────────────────────────────
-
 local afkTimer = 0
 RunService.Heartbeat:Connect(function(dt)
     afkTimer = afkTimer + dt
@@ -22,8 +20,6 @@ RunService.Heartbeat:Connect(function(dt)
         end)
     end
 end)
-
--- ── 매크로 방지 ───────────────────────────────────────────────────────────────
 
 local macroStatus = "대기중"
 local solving = false
@@ -81,8 +77,6 @@ gui.DescendantAdded:Connect(function()
     task.wait(0.3) pcall(solveAntiMacro)
 end)
 
--- ── 위치 고정 ─────────────────────────────────────────────────────────────────
-
 local lockedCF   = nil
 local lockActive = false
 
@@ -102,17 +96,16 @@ lp.CharacterAdded:Connect(function()
     lockedCF   = nil
 end)
 
--- ── 설정 ─────────────────────────────────────────────────────────────────────
-
 local CFG = {
-    autoSkill   = false,
-    useClick    = true,
-    useE        = true,
-    useR        = true,
-    useT        = true,
-    yOffset     = 5,
-    pinnedMob   = nil,
-    pinnedName  = nil,
+    autoSkill    = false,
+    useClick     = true,
+    useE         = true,
+    useR         = true,
+    useT         = true,
+    yOffset      = 5,
+    respawnTime  = 5,
+    pinnedMob    = nil,
+    pinnedName   = nil,
 }
 
 local SKILL_CD   = 0.4
@@ -120,8 +113,6 @@ local farmStatus = "대기중"
 local targetLbl  = nil
 local lockStatusLbl = nil
 local lockBtn    = nil
-
--- ── 몹 탐색 ──────────────────────────────────────────────────────────────────
 
 local function mobAlive(mob)
     if not mob or not mob.Parent then return false end
@@ -147,7 +138,8 @@ local function findNearestMob()
         or  searchRoot:GetChildren()
 
     for _, obj in ipairs(list) do
-        if not obj:IsA("Model") or obj == char then continue end
+        local char2 = lp.Character
+        if not obj:IsA("Model") or obj == char2 then continue end
         if not mobAlive(obj) then continue end
         local isPlayer = false
         for _, p in ipairs(Players:GetPlayers()) do
@@ -165,7 +157,6 @@ end
 local function getTarget()
     if CFG.pinnedName then
         if mobAlive(CFG.pinnedMob) then return CFG.pinnedMob end
-        -- 같은 이름으로 재탐색
         local function search(root)
             for _, obj in ipairs(root:GetChildren()) do
                 if obj:IsA("Model") and obj.Name == CFG.pinnedName and mobAlive(obj) then
@@ -187,16 +178,11 @@ local function getTarget()
                 end
             end
         end
-        if found then
-            CFG.pinnedMob = found
-            return found
-        end
+        if found then CFG.pinnedMob = found return found end
         return nil
     end
     return findNearestMob()
 end
-
--- ── 스킬 루프 ─────────────────────────────────────────────────────────────────
 
 local function pressKey(key)
     pcall(function()
@@ -215,6 +201,13 @@ local function leftClick()
     end)
 end
 
+local function useSkills()
+    if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
+    if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
+    if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
+    if CFG.useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_CD) end
+end
+
 local function skillLoop()
     while CFG.autoSkill do
         if findInputLabel() then
@@ -222,6 +215,7 @@ local function skillLoop()
             task.wait(1)
             continue
         end
+
         local char = lp.Character
         if not char then task.wait(1) continue end
         local hum = char:FindFirstChildOfClass("Humanoid")
@@ -230,12 +224,37 @@ local function skillLoop()
             task.wait(1)
             continue
         end
-        farmStatus = "스킬 사용중"
-        if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
-        if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
-        if CFG.useR     then pressKey(Enum.KeyCode.R) task.wait(SKILL_CD) end
-        if CFG.useT     then pressKey(Enum.KeyCode.T) task.wait(SKILL_CD) end
-        task.wait(0.05)
+
+        local mob = getTarget()
+
+        if mob and mobAlive(mob) then
+            -- 몹 살아있으면 스킬 연타
+            farmStatus = "스킬 사용중"
+            useSkills()
+            task.wait(0.05)
+        else
+            -- 리스폰 대기 — 1초 전에 스킬 준비
+            local waitTime = CFG.respawnTime - 1
+            farmStatus = string.format("리스폰 대기 (%.0f초)...", waitTime)
+
+            local elapsed = 0
+            while elapsed < waitTime do
+                if not CFG.autoSkill then return end
+                local remaining = waitTime - elapsed
+                farmStatus = string.format("리스폰 대기: %.0f초", remaining)
+                task.wait(0.5)
+                elapsed = elapsed + 0.5
+            end
+
+            -- 리스폰 1초 전 — 스킬 미리 쓰기
+            farmStatus = "리스폰 1초 전 — 스킬 준비!"
+            local t = 0
+            while t < 1.5 do
+                if not CFG.autoSkill then return end
+                useSkills()
+                t = t + SKILL_CD * 4 + 0.05
+            end
+        end
     end
     farmStatus = "정지됨"
 end
@@ -249,7 +268,7 @@ sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = gethui and gethui() or game.CoreGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 240, 0, 560)
+main.Size = UDim2.new(0, 240, 0, 600)
 main.Position = UDim2.new(0, 80, 0, 60)
 main.BackgroundColor3 = Color3.fromRGB(18,18,24)
 main.BorderSizePixel = 0
@@ -425,7 +444,6 @@ local function mkSlider(text, yPos, min, max, val, cb)
             cb(v)
         end
     end)
-    return lbl
 end
 
 local function mkStatLbl(text, yPos, color)
@@ -442,21 +460,10 @@ local function mkStatLbl(text, yPos, color)
     return l
 end
 
--- ── 타겟 섹션 ─────────────────────────────────────────────────────────────────
-
+-- 타겟
 mkSection("── 타겟 ──", 40)
-
 targetLbl = mkStatLbl("타겟: 없음 (주변 자동)", 58, Color3.fromRGB(180,180,180))
-
-local pickBtn = mkButton("타겟 선택", 78, Color3.fromRGB(60,120,60), function() end)
-local clearBtn = mkButton("타겟 초기화", 114, Color3.fromRGB(120,50,50), function()
-    CFG.pinnedMob  = nil
-    CFG.pinnedName = nil
-    targetLbl.Text = "타겟: 없음 (주변 자동)"
-    targetLbl.TextColor3 = Color3.fromRGB(180,180,180)
-end)
-
-pickBtn.MouseButton1Click:Connect(function()
+mkButton("타겟 선택", 78, Color3.fromRGB(60,120,60), function()
     targetLbl.Text = "타겟: 클릭해서 선택..."
     targetLbl.TextColor3 = Color3.fromRGB(255,220,50)
     local conn
@@ -485,31 +492,31 @@ pickBtn.MouseButton1Click:Connect(function()
         end
     end)
 end)
+mkButton("타겟 초기화", 114, Color3.fromRGB(120,50,50), function()
+    CFG.pinnedMob  = nil
+    CFG.pinnedName = nil
+    targetLbl.Text = "타겟: 없음 (주변 자동)"
+    targetLbl.TextColor3 = Color3.fromRGB(180,180,180)
+end)
 
--- ── 위치 섹션 ─────────────────────────────────────────────────────────────────
-
+-- 위로 올라가기
 mkSection("── 위치 ──", 156)
 mkSlider("위 높이 (Y 스터드)", 174, 0, 20, CFG.yOffset, function(v) CFG.yOffset = v end)
-
--- 몹 위로 올라가기 버튼
 mkButton("몹 위로 올라가기", 224, Color3.fromRGB(60,80,180), function()
     local mob = getTarget()
-    if not mob then
-        lockStatusLbl.Text = "고정: 타겟 없음"
-        lockStatusLbl.TextColor3 = Color3.fromRGB(220,100,100)
-        return
-    end
+    if not mob then return end
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
     if not mobHRP then return end
     local char = lp.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
     local abovePos = mobHRP.Position + Vector3.new(0, CFG.yOffset, 0)
-    local targetCF = CFrame.lookAt(abovePos, mobHRP.Position)
-    pcall(function() hrp.CFrame = targetCF end)
+    pcall(function()
+        hrp.CFrame = CFrame.lookAt(abovePos, mobHRP.Position)
+    end)
 end)
 
--- 위치 고정 버튼
+-- 위치 고정
 mkSection("── 위치 고정 ──", 264)
 lockStatusLbl = mkStatLbl("고정: 꺼짐", 282, Color3.fromRGB(180,180,180))
 lockBtn = mkButton("위치 고정 ON", 300, Color3.fromRGB(50,120,50), function() end)
@@ -536,8 +543,7 @@ lockBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- ── 자동 스킬 ─────────────────────────────────────────────────────────────────
-
+-- 자동 스킬
 mkSection("── 자동 스킬 ──", 342)
 mkToggle("자동 스킬", 360, false, function(v)
     CFG.autoSkill = v
@@ -548,18 +554,25 @@ mkToggle("E 스킬",  432, true,  function(v) CFG.useE = v end)
 mkToggle("R 스킬",  468, true,  function(v) CFG.useR = v end)
 mkToggle("T 스킬",  504, true,  function(v) CFG.useT = v end)
 
--- ── 상태 ─────────────────────────────────────────────────────────────────────
+-- 리스폰 시간 슬라이더
+mkSection("── 리스폰 ──", 544)
+mkSlider("리스폰 시간 (초)", 562, 2, 30, CFG.respawnTime, function(v) CFG.respawnTime = v end)
 
-local farmStatLbl  = mkStatLbl("스킬: 대기중",   544, Color3.fromRGB(160,160,160))  -- 하단 여백
-local macroStatLbl = mkStatLbl("매크로: 대기중", 526, Color3.fromRGB(160,160,160))
-mkStatLbl("AFK: ON  |  매크로: AUTO", 508, Color3.fromRGB(0,200,100))
+-- 상태
+local farmStatLbl  = mkStatLbl("스킬: 대기중",   608, Color3.fromRGB(160,160,160))
+local macroStatLbl = mkStatLbl("매크로: 대기중", 626, Color3.fromRGB(160,160,160))
+
+-- 창 높이 조정
+main.Size = UDim2.new(0, 240, 0, 650)
 
 RunService.Heartbeat:Connect(function()
     farmStatLbl.Text  = "스킬: "   .. farmStatus
     macroStatLbl.Text = "매크로: " .. macroStatus
     if CFG.pinnedName and not mobAlive(CFG.pinnedMob) then
-        targetLbl.Text = "타겟: " .. CFG.pinnedName .. " (리스폰 대기)"
-        targetLbl.TextColor3 = Color3.fromRGB(255,180,50)
+        if targetLbl.TextColor3 ~= Color3.fromRGB(255,180,50) then
+            targetLbl.Text = "타겟: " .. CFG.pinnedName .. " (리스폰 대기)"
+            targetLbl.TextColor3 = Color3.fromRGB(255,180,50)
+        end
     end
 end)
 
