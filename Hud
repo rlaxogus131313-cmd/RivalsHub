@@ -84,7 +84,7 @@ local CFG = {
     useR        = true,
     useT        = true,
     attackRange = 6,
-    yOffset     = 5,   -- 몹 위 높이 (스터드)
+    yOffset     = 5,
 }
 
 local SKILL_CD   = 0.4
@@ -93,8 +93,6 @@ local pinnedMob  = nil
 local pinnedName = nil
 local pickMode   = false
 local targetLbl  = nil
-
--- 위치 고정
 local lockedPos  = nil
 local lockActive = false
 
@@ -104,7 +102,7 @@ local function applyLock()
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    if (hrp.Position - lockedPos).Magnitude > 1 then
+    if (hrp.Position - lockedPos).Magnitude > 0.1 then
         pcall(function() hrp.CFrame = CFrame.new(lockedPos) end)
     end
 end
@@ -115,10 +113,8 @@ RunService.RenderStepped:Connect(applyLock)
 lp.CharacterAdded:Connect(function(char)
     lockActive = false
     lockedPos  = nil
-    local hrp = char:WaitForChild("HumanoidRootPart", 5)
-    if hrp and CFG.farming then
-        task.wait(1)
-    end
+    char:WaitForChild("HumanoidRootPart", 5)
+    task.wait(1)
 end)
 
 local function pressKey(key)
@@ -239,7 +235,6 @@ end
 local function getTargetPos(mob)
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
     if not mobHRP then return nil end
-    -- 몹 위 Y오프셋 위치
     return mobHRP.Position + Vector3.new(0, CFG.yOffset, 0)
 end
 
@@ -279,7 +274,6 @@ local function farmLoop()
         local curDist = (hrp.Position - targetPos).Magnitude
 
         if curDist > CFG.attackRange then
-            -- 범위 밖: 텔포 + 고정
             farmStatus = string.format("이동: %s [%.0f]", label, curDist)
             lockActive = false
             pcall(function() hrp.CFrame = CFrame.new(targetPos) end)
@@ -287,17 +281,28 @@ local function farmLoop()
             lockActive = true
             task.wait(0.2)
         else
-            -- 범위 안: 몹 따라다니며 위치 갱신
+            -- 몹 따라다니며 위치 갱신
             local newPos = getTargetPos(mob)
             if newPos then
                 lockedPos  = newPos
                 lockActive = true
-                if (hrp.Position - newPos).Magnitude > 1 then
+                if (hrp.Position - newPos).Magnitude > 0.5 then
                     pcall(function() hrp.CFrame = CFrame.new(newPos) end)
                 end
             end
 
             farmStatus = string.format("파밍: %s [%.0f]", label, curDist)
+
+            -- 카메라를 몹 방향으로 돌려서 스킬 방향 맞추기
+            local mobHRPCam = mob:FindFirstChild("HumanoidRootPart")
+            if mobHRPCam then
+                pcall(function()
+                    workspace.CurrentCamera.CFrame = CFrame.lookAt(
+                        lockedPos or hrp.Position,
+                        mobHRPCam.Position
+                    )
+                end)
+            end
 
             if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
             if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
@@ -312,8 +317,6 @@ local function farmLoop()
     lockedPos  = nil
     farmStatus = "정지됨"
 end
-
--- ── GUI ──────────────────────────────────────────────────────────────────────
 
 local sg = Instance.new("ScreenGui")
 sg.Name = "RPGHub"
@@ -603,7 +606,7 @@ mkToggle("R 스킬",            270, true,  function(v) CFG.useR = v end)
 mkToggle("T 스킬",            306, true,  function(v) CFG.useT = v end)
 
 mkSection("── 위치 ──", 346)
-mkSlider("위 높이 (Y)", 364, 0, 20, CFG.yOffset, function(v) CFG.yOffset = v end)
+mkSlider("위 높이 (Y)", 364, 0, 20, CFG.yOffset,     function(v) CFG.yOffset = v end)
 mkSlider("공격 범위",   416, 2, 30, CFG.attackRange, function(v) CFG.attackRange = v end)
 
 mkSection("── 상태 ──", 468)
