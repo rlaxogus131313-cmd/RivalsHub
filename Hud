@@ -94,7 +94,7 @@ local pinnedName = nil
 local pickMode   = false
 local targetLbl  = nil
 local lockedPos  = nil
-local lockedCF   = nil  -- 방향 포함 CFrame
+local lockedCF   = nil
 local lockActive = false
 
 local function applyLock()
@@ -103,7 +103,8 @@ local function applyLock()
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    if (hrp.Position - lockedCF.Position).Magnitude > 0.1 then
+    -- 2 스터드 이상 벗어날 때만 보정 — 미세 떨림 방지
+    if (hrp.Position - lockedCF.Position).Magnitude > 2 then
         pcall(function() hrp.CFrame = lockedCF end)
     end
 end
@@ -238,7 +239,6 @@ local function getTargetCF(mob)
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
     if not mobHRP then return nil end
     local abovePos = mobHRP.Position + Vector3.new(0, CFG.yOffset, 0)
-    -- 몹 위에서 몹 아래를 바라보는 CFrame
     return CFrame.lookAt(abovePos, mobHRP.Position)
 end
 
@@ -284,15 +284,14 @@ local function farmLoop()
             lockedCF   = targetCF
             lockedPos  = targetCF.Position
             lockActive = true
-            task.wait(0.2)
+            task.wait(0.5)
         else
-            -- 몹 움직이면 위치 갱신
             local newCF = getTargetCF(mob)
             if newCF then
                 lockedCF   = newCF
                 lockedPos  = newCF.Position
                 lockActive = true
-                if (hrp.Position - newCF.Position).Magnitude > 0.5 then
+                if (hrp.Position - newCF.Position).Magnitude > 2 then
                     pcall(function() hrp.CFrame = newCF end)
                 end
             end
