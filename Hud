@@ -83,7 +83,7 @@ local CFG = {
     useE        = true,
     useR        = true,
     useT        = true,
-    attackRange = 6,
+    attackRange = 10,
     yOffset     = 5,
 }
 
@@ -94,16 +94,17 @@ local pinnedName = nil
 local pickMode   = false
 local targetLbl  = nil
 local lockedPos  = nil
+local lockedCF   = nil  -- 방향 포함 CFrame
 local lockActive = false
 
 local function applyLock()
-    if not lockActive or not lockedPos then return end
+    if not lockActive or not lockedCF then return end
     local char = lp.Character
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    if (hrp.Position - lockedPos).Magnitude > 0.1 then
-        pcall(function() hrp.CFrame = CFrame.new(lockedPos) end)
+    if (hrp.Position - lockedCF.Position).Magnitude > 0.1 then
+        pcall(function() hrp.CFrame = lockedCF end)
     end
 end
 RunService.Stepped:Connect(applyLock)
@@ -112,6 +113,7 @@ RunService.RenderStepped:Connect(applyLock)
 
 lp.CharacterAdded:Connect(function(char)
     lockActive = false
+    lockedCF   = nil
     lockedPos  = nil
     char:WaitForChild("HumanoidRootPart", 5)
     task.wait(1)
@@ -232,10 +234,12 @@ local function getTarget()
     return findNearestMob()
 end
 
-local function getTargetPos(mob)
+local function getTargetCF(mob)
     local mobHRP = mob:FindFirstChild("HumanoidRootPart")
     if not mobHRP then return nil end
-    return mobHRP.Position + Vector3.new(0, CFG.yOffset, 0)
+    local abovePos = mobHRP.Position + Vector3.new(0, CFG.yOffset, 0)
+    -- 몹 위에서 몹 아래를 바라보는 CFrame
+    return CFrame.lookAt(abovePos, mobHRP.Position)
 end
 
 local function farmLoop()
@@ -268,41 +272,32 @@ local function farmLoop()
         end
 
         local label = pinnedName and ("고정: " .. pinnedName) or mob.Name
-        local targetPos = getTargetPos(mob)
-        if not targetPos then continue end
+        local targetCF = getTargetCF(mob)
+        if not targetCF then continue end
 
-        local curDist = (hrp.Position - targetPos).Magnitude
+        local curDist = (hrp.Position - targetCF.Position).Magnitude
 
         if curDist > CFG.attackRange then
             farmStatus = string.format("이동: %s [%.0f]", label, curDist)
             lockActive = false
-            pcall(function() hrp.CFrame = CFrame.new(targetPos) end)
-            lockedPos  = targetPos
+            pcall(function() hrp.CFrame = targetCF end)
+            lockedCF   = targetCF
+            lockedPos  = targetCF.Position
             lockActive = true
             task.wait(0.2)
         else
-            -- 몹 따라다니며 위치 갱신
-            local newPos = getTargetPos(mob)
-            if newPos then
-                lockedPos  = newPos
+            -- 몹 움직이면 위치 갱신
+            local newCF = getTargetCF(mob)
+            if newCF then
+                lockedCF   = newCF
+                lockedPos  = newCF.Position
                 lockActive = true
-                if (hrp.Position - newPos).Magnitude > 0.5 then
-                    pcall(function() hrp.CFrame = CFrame.new(newPos) end)
+                if (hrp.Position - newCF.Position).Magnitude > 0.5 then
+                    pcall(function() hrp.CFrame = newCF end)
                 end
             end
 
             farmStatus = string.format("파밍: %s [%.0f]", label, curDist)
-
-            -- 카메라를 몹 방향으로 돌려서 스킬 방향 맞추기
-            local mobHRPCam = mob:FindFirstChild("HumanoidRootPart")
-            if mobHRPCam then
-                pcall(function()
-                    workspace.CurrentCamera.CFrame = CFrame.lookAt(
-                        lockedPos or hrp.Position,
-                        mobHRPCam.Position
-                    )
-                end)
-            end
 
             if CFG.useClick then leftClick()              task.wait(SKILL_CD) end
             if CFG.useE     then pressKey(Enum.KeyCode.E) task.wait(SKILL_CD) end
@@ -314,6 +309,7 @@ local function farmLoop()
     end
 
     lockActive = false
+    lockedCF   = nil
     lockedPos  = nil
     farmStatus = "정지됨"
 end
@@ -590,6 +586,7 @@ mkToggle("오토팜", 58, false, function(v)
     CFG.farming = v
     if not v then
         lockActive = false
+        lockedCF   = nil
         lockedPos  = nil
     else
         task.spawn(farmLoop)
